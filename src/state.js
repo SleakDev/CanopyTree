@@ -63,6 +63,7 @@ export const DEFAULTS = {
   sunElevation: 52,
   sunIntensity: 2.3,
   backdrop: 'studio',
+  groundProps: true,
   quality: 'high',
 };
 
@@ -134,6 +135,11 @@ export const PARAM_META = {
       { value: 'high', label: 'High' },
     ],
   },
+  groundProps: {
+    label: 'Ground details',
+    type: 'toggle',
+    hint: 'Show grass tufts and a few stones around the base so the tree reads at the right scale. Turn off for the plain studio stage.',
+  },
 };
 
 export const PARAM_GROUPS = [
@@ -182,7 +188,7 @@ export const PARAM_GROUPS = [
   {
     id: 'scene',
     label: 'Scene',
-    controls: ['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'quality'],
+    controls: ['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'groundProps', 'quality'],
   },
 ];
 
@@ -193,6 +199,42 @@ const PRESET_OVERRIDES = {
     seed: 'amber-cedar-4821',
     tone: '#6ea732',
     values: {},
+  },
+  'silver-spruce': {
+    name: 'Silver Spruce',
+    blurb: 'Open, wind-shaped canopy on a slender trunk with airy leaf rosettes.',
+    seed: 'silver-spruce-558',
+    tone: '#7ba34a',
+    values: {
+      trunkHeight: 3.65,
+      trunkRadius: 0.3,
+      taper: 0.55,
+      lean: 0.27,
+      rootFlare: 0.81,
+      rootLobes: 4,
+      barkRidge: 0.21,
+      barkTone: 0.71,
+      limbs: 4,
+      branchLevels: 3,
+      spread: 1.4,
+      upBias: 0.34,
+      droop: 0.1,
+      gnarl: 0.56,
+      crownWidth: 7.1,
+      crownHeight: 5.05,
+      crownSkew: 0.34,
+      puffs: 10,
+      scallop: 0,
+      leafDensity: 1.13,
+      leafSize: 0.88,
+      rosetteLeaves: 9,
+      leafCurl: 0.56,
+      leafFold: 0.91,
+      leafAlignment: 0.6,
+      leafFoldApply: 71,
+      leafAlignmentApply: 83,
+      leafGravityApply: 13,
+    },
   },
   lush: {
     name: 'Lush Broadleaf',
@@ -353,6 +395,7 @@ const PRESET_THUMBNAILS = {
   bonsai: `${PRESET_THUMBNAIL_DIR}/bonsai.webp`,
   autumn: `${PRESET_THUMBNAIL_DIR}/autumn.webp`,
   cherry: `${PRESET_THUMBNAIL_DIR}/cherry.webp`,
+  'silver-spruce': `${PRESET_THUMBNAIL_DIR}/silver-spruce.webp`,
 };
 
 export const PRESETS = Object.entries(PRESET_OVERRIDES).map(([id, preset]) => ({

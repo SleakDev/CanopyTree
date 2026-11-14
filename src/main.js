@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { inject } from '@vercel/analytics';
 import { createViewer } from './scene.js';
 import { createUI } from './ui.js';
+import { createGroundProps } from './ground.js';
 import { generateTree, disposeTree } from './tree/generate.js';
 import {
   DEFAULTS,
@@ -85,6 +86,7 @@ viewer.setSun(state.params.sunAzimuth, state.params.sunElevation, state.params.s
 viewer.setBackdrop(state.params.backdrop);
 
 let currentTree = null;
+let groundProps = null;
 let rebuildTimer = null;
 let pendingFrame = false;
 let pendingGust = false;
@@ -113,8 +115,16 @@ const ui = createUI({
   onViewChange: setViewState,
 });
 
+/** Height of the bottom chrome; live framing keeps the ground line above it. */
+function stageBottomInset() {
+  const looks = document.getElementById('looks');
+  if (!looks) return 0;
+  const rect = looks.getBoundingClientRect();
+  return Math.max(0, window.innerHeight - rect.top);
+}
+
 ui.registerFrameHandler(() => {
-  if (currentTree) viewer.frame(currentTree.bounds);
+  if (currentTree) viewer.frame(currentTree.bounds, { bottomInset: stageBottomInset() });
 });
 ui.setCustomPresets(customPresets);
 ui.syncParams(state.params, state.presetId);
@@ -141,7 +151,7 @@ if (import.meta.env.DEV) {
     export: exportCurrent,
     render: () => viewer.renderOnce(),
     frame: () => {
-      if (currentTree) viewer.frame(currentTree.bounds);
+      if (currentTree) viewer.frame(currentTree.bounds, { bottomInset: stageBottomInset() });
     },
     look: (position, target = [0, 3, 0]) => {
       viewer.camera.position.set(...position);
@@ -202,11 +212,10 @@ async function performRebuild() {
 
     currentTree = nextTree;
     viewer.scene.add(nextTree.group);
-    viewer.setWindUniforms(nextTree.windUniforms);
-    viewer.setWind(state.params.wind);
     applyView(nextTree);
+    applyGroundProps();
 
-    if (frameTree) viewer.frame(nextTree.bounds);
+    if (frameTree) viewer.frame(nextTree.bounds, { bottomInset: stageBottomInset() });
     applySun();
     viewer.renderOnce();
 
@@ -280,6 +289,11 @@ function handleParamChange(key, value, phase) {
     applyBackdrop();
     return;
   }
+  if (key === 'groundProps') {
+    applyGroundProps();
+    viewer.renderOnce();
+    return;
+  }
   if (key === 'quality') {
     scheduleRebuild({ frame: false, delay: 60 });
     return;
@@ -302,7 +316,7 @@ function handleParamChange(key, value, phase) {
   scheduleRebuild({ frame: false, delay: phase === 'live' ? 110 : 55 });
 }
 
-const SCENE_ONLY_PARAMS = new Set(['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'quality']);
+const SCENE_ONLY_PARAMS = new Set(['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'groundProps', 'quality']);
 
 function applySun() {
   viewer.setSun(state.params.sunAzimuth, state.params.sunElevation, state.params.sunIntensity);
@@ -313,6 +327,43 @@ function applyBackdrop() {
   // variant so the canvas always belongs to the surrounding interface.
   const dark = document.documentElement.dataset.theme === 'dark';
   viewer.setBackdrop(state.params.backdrop, dark);
+}
+
+function clearGroundProps() {
+  if (!groundProps) return;
+  viewer.setFurniture(null);
+  groundProps.dispose();
+  groundProps = null;
+}
+
+/**
+ * Grass registers its own wind stream, so the viewer needs the union of the
+ * tree's uniforms and the props' uniforms to drive time and gusts for both.
+ */
+function syncWindUniforms() {
+  viewer.setWindUniforms([
+    ...(currentTree?.windUniforms ?? []),
+    ...(groundProps?.windUniforms ?? []),
+  ]);
+}
+
+/**
+ * Scene-only stage dressing. It follows the tree's seed and base width so the
+ * props sit outside the roots, but it is never part of the tree or exports.
+ */
+function applyGroundProps() {
+  clearGroundProps();
+  if (state.params.groundProps && currentTree) {
+    groundProps = createGroundProps({
+      seed: state.params.seed,
+      trunkRadius: state.params.trunkRadius,
+      rootFlare: state.params.rootFlare,
+      quality: state.params.quality,
+    });
+    viewer.setFurniture(groundProps.group);
+  }
+  syncWindUniforms();
+  viewer.setWind(state.params.wind);
 }
 
 /* ----------------------------------------------------------- view modes */

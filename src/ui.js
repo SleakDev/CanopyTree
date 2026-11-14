@@ -8,7 +8,7 @@ import {
 import { randomSeed, sanitizeSeed } from './rng.js';
 
 const numberFormat = new Intl.NumberFormat('en-US');
-const SCENE_ONLY = new Set(['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'quality', 'voxelPreview']);
+const SCENE_ONLY = new Set(['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'groundProps', 'quality', 'voxelPreview']);
 const LEAF_ICON = `
   <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
     <path d="M16 27V14.5m0 0c-6.5 0-9.5-4.4-9.5-9.2C12.8 5.3 16 8.3 16 14.5Zm0 3.2c6.1 0 9.4-3.8 9.4-8.3-5.6 0-9.4 3.3-9.4 8.3Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -929,7 +929,7 @@ export function createUI(options) {
       ['Hide branches', ['B']],
       ['Gray shading', ['G']],
       ['Wireframe', ['W']],
-      ['Switch looks', ['1', '–', '7']],
+      ['Switch looks', ['1', '–', '8']],
       ['Turntable', ['T']],
       ['Seed history', ['Alt', '← / →']],
     ];
@@ -1524,7 +1524,7 @@ export function createUI(options) {
       showToast(autoRotate ? 'Turntable on' : 'Turntable off');
     } else if (event.key === '?') {
       openHelp();
-    } else if (/^[1-7]$/.test(event.key)) {
+    } else if (/^[1-9]$/.test(event.key)) {
       const preset = PRESETS[Number(event.key) - 1];
       if (preset) onPresetSelect(preset.id);
     } else if (key === 'e') {

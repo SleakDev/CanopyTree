@@ -48,6 +48,7 @@ index.html
        ├─ src/state.js      DEFAULTS, PARAM_META, presets, URL state, saved presets
        ├─ src/ui.js         panel DOM, controls, tabs, modals, shortcuts, mobile sheet
        ├─ src/scene.js      renderer, camera, lighting, backdrop, floor, capture
+       ├─ src/ground.js     optional grass tufts and stones for scale
        ├─ src/export.js     GLB baking (lazy-loaded)
        └─ src/tree/
             ├─ skeleton.js  trunk/limb/crown layout and branch depth data
@@ -115,8 +116,10 @@ handled separately because it only toggles visibility.
   Preview modes can detach maps from live materials, which is why `viewOriginals` is
   also scanned during disposal.
 - Stale async results must be disposed, not added to the scene.
-- Scene-only changes (`wind`, sun angles/intensity, `backdrop`, `quality`) avoid a full
-  rebuild where possible.
+- Scene-only changes (`wind`, sun angles/intensity, `backdrop`, `groundProps`,
+  `quality`) avoid a full rebuild where possible. `groundProps` rebuilds only the
+  decoration group, never the tree, and defaults to **on**; the Scene toggle restores
+  the plain stage.
 
 ### 4. Preview modes never affect exports or data
 
@@ -139,10 +142,12 @@ These constants are coupled by design:
 - Bark is physically clipped at `y = 0.003` (`clipGeometryToGround`).
 - The studio floor sits at `y = 0.002`.
 - Contact shadows sit at `y = 0.006` / `0.008`.
+- Optional ground props (grass, stones) sit on the floor with blob shadows at `y = 0.005`.
 
 If you change one, check the others. The intent is roots that look planted and cut off
 at the ground with no floating gap or visible buried geometry. The floor is a
-soft-edged disc that fades into the backdrop; transparent exports hide it.
+soft-edged disc that fades into the backdrop; transparent exports hide it, the contact
+shadows, and the ground props.
 
 ### 6. Voxel pipeline
 
@@ -188,6 +193,9 @@ PNG export is rendered at fixed pixel sizes, independent of the window or pane s
   the output size, calls `viewer.frame(bounds)` for an F-key fit, captures, then
   restores the saved camera position, target, near/far, aspect, and view box. The live
   orbit must never be left changed after an export.
+- Live framing passes a `bottomInset` measured from the Looks rail, so the ground line
+  and the optional ground props stay clear of it. Exports call `frame(bounds)` with no
+  inset because they have no UI to avoid.
 
 PNG choices exposed by the UI:
 
@@ -199,13 +207,14 @@ PNG choices exposed by the UI:
 
 Default is **Square 2048×2048**. The PNG **Framing** choice is **Current view**
 (default) or **Center tree** (F-key fit, restored afterward). Transparent mode hides
-the backdrop, floor, and contact shadows. Exports always use natural materials and the
-remeshed bark.
+the backdrop, floor, contact shadows, and ground props. Exports always use natural
+materials and the remeshed bark.
 
 GLB export (`src/export.js`, lazy-loaded) bakes leaf instances into one indexed mesh
 and includes `TrunkAndBranches`, `Foliage`, and `CanopyCore`. It intentionally excludes
-the backdrop, camera, shadow planes, and diagnostic voxel cubes. When voxelization is
-on, `TrunkAndBranches` contains the remeshed surface plus any preserved deep twigs.
+the backdrop, camera, shadow planes, ground props, and diagnostic voxel cubes. When
+voxelization is on, `TrunkAndBranches` contains the remeshed surface plus any preserved
+deep twigs.
 
 When changing export sizes, update `src/ui.js` and the export sections of `README.md`;
 do not reintroduce viewport-dependent output.
@@ -265,6 +274,11 @@ format changes.
   scales badly per leaf (per-instance geometry, per-frame allocations).
 - Reuse scratch vectors/objects in hot loops where practical.
 - Dispose everything on rebuild. Leaks are easy to introduce with generated textures.
+  The ground props group owns its geometry, materials, and blob texture; `dispose()`
+  must keep releasing them on every toggle and tree rebuild.
+- Ground props are intentionally tiny (~6k grass vertices at high quality across three
+  islands, plus faceted stones) and sway through their own wind uniforms, composed with
+  the tree's in `main.js`. Do not turn them into instanced foliage or add per-leaf work.
 - Voxel builds are the slow path; do not make them run on every slider tick.
 
 ## Code conventions
@@ -304,8 +318,8 @@ format changes.
 
 1. Add an entry to `PRESET_OVERRIDES` with `name`, `blurb`, `seed`, `tone`, and
    `values` (only overrides of `DEFAULTS`).
-2. Keep the seven-preset keyboard mapping in mind; the rail and `1`–`7` shortcuts are
-   position-based.
+2. Keep the preset order in mind; the rail and `1`–`8` shortcuts are position-based
+   (currently eight built-ins).
 3. Add its image path to `PRESET_THUMBNAILS` in `src/state.js`, then render the art with
    `__canopy.thumbnailData()` and save the result under `public/thumbs/<version>/`.
    Built-ins never generate thumbnails at runtime; only imported looks without art

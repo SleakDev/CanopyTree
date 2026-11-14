@@ -17,9 +17,10 @@ and the preset rail along the bottom.*
 - **Seeded & deterministic** — the same seed + parameters always produce the same tree.
 - **Live controls** — trunk, limbs, crown, leaves, and scene sliders rebuild the tree
   in place (typically 60–160 ms).
-- **Seven presets** — Reference Oak, Lush Broadleaf, Young Sapling, Windblown, Bonsai,
-  Autumn, and Cherry Blossom, each with its own seed and palette. Preset cards use
-  pre-rendered thumbnails, so the first load only grows the tree on stage.
+- **Eight presets** — Reference Oak, Silver Spruce, Lush Broadleaf, Young Sapling,
+  Windblown, Bonsai, Autumn, and Cherry Blossom, each with its own seed and palette.
+  Preset cards use pre-rendered thumbnails, so the first load only grows the tree on
+  stage.
 - **Instanced foliage** — thousands of individually curved, textured leaf cards arranged
   in rosettes, with per-leaf color variation, a wind shader, and quality-based LOD.
 - **Studio scene** — warm-gray gradient backdrop, three-point lighting, soft baked
@@ -33,6 +34,10 @@ and the preset rail along the bottom.*
 - **View settings** — hide the foliage or the wood to inspect structure, or switch the
   stage to flat gray or wireframe shading. These are preview-only and never affect
   exports, presets, or share links.
+- **Ground details** — on by default, the Scene tab adds three planted islands around
+  the base, each mixing grass tufts with a stone or two, so the tree reads at scale from
+  any orbit. It is scene furniture only, not part of the tree, presets, or GLB exports;
+  turn it off for the plain studio stage, and transparent PNGs hide it with the floor.
 - **Responsive UI** — fixed side panel on desktop and tablet, a bottom-sheet drawer on
   phones and short landscape viewports, collapsible controls, keyboard shortcuts, and
   a help guide.
@@ -67,7 +72,7 @@ to `127.0.0.1:5173`.
   own, and **Leaf gravity** sags the blades toward the ground. The **coverage** sliders
   next to droop, curl, fold, alignment, and gravity choose what share of leaves
   receives each effect; the rest keep the untouched blade shape.
-- **Presets** — pick a look from the bottom rail (or keys `1`–`7`). Parameters can then
+- **Presets** — pick a look from the bottom rail (or keys `1`–`8`). Parameters can then
   be tuned freely.
 - **Save / import** — **Save** stores the current seed, shape, foliage, and scene as a
   named look in this browser. Saved looks sit after the built-ins, can be deleted from
@@ -114,7 +119,7 @@ to `127.0.0.1:5173`.
 | `F` | Frame the tree |
 | `H` | Hide / show the interface |
 | `T` | Toggle turntable |
-| `1`–`7` | Switch presets |
+| `1`–`8` | Switch presets |
 | `E` | Open export |
 | `L` | Show / hide leaves |
 | `B` | Show / hide branches |
@@ -226,7 +231,7 @@ thumbnails, and exports together.
   view is preserved, so the tree keeps its framing and the horizontal crop adapts to
   the chosen aspect. **Center tree** frames the tree for the output aspect like the
   `F` key, captures, then restores the live camera. Transparent mode hides the
-  backdrop and ground shadows.
+  backdrop, ground shadows, and the optional ground details.
 - **GLB** — leaf instances are baked into one indexed mesh so the model opens correctly
   in Blender, Unity, and three.js. The file includes:
   - `TrunkAndBranches` (bark map + bump map),
@@ -253,6 +258,7 @@ src/
   state.js         defaults, presets, parameter metadata, URL state
   ui.js            panel, sliders, tabs, presets, modals, shortcuts
   scene.js         renderer, lighting, backdrop, camera, capture
+  ground.js        optional grass tufts and stones for scale
   export.js        GLB baking and export
   styles.css       design system and responsive layout
   rng.js           hash + mulberry32 + seed tools

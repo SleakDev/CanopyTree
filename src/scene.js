@@ -218,6 +218,16 @@ export function createViewer(container) {
   floor.renderOrder = 0;
   scene.add(floor);
 
+  // Decorative ground props owned by the app, kept separate from the studio so
+  // transparent captures can hide them with the floor and contact shadows.
+  let furniture = null;
+
+  function setFurniture(group) {
+    if (furniture) scene.remove(furniture);
+    furniture = group ?? null;
+    if (furniture) scene.add(furniture);
+  }
+
   let viewBox = new THREE.Box3(new THREE.Vector3(-3.5, 0, -3.5), new THREE.Vector3(3.5, 7, 3.5));
 
   function resize() {
@@ -267,7 +277,7 @@ export function createViewer(container) {
     }
   }
 
-  function frame(box) {
+  function frame(box, { bottomInset = 0 } = {}) {
     if (!box || box.isEmpty()) return;
     viewBox.copy(box);
     const sphere = box.getBoundingSphere(new THREE.Sphere());
@@ -277,6 +287,13 @@ export function createViewer(container) {
     const distance = (sphere.radius / Math.sin(limiting / 2)) * 0.92;
     const target = sphere.center.clone();
     target.y -= sphere.radius * 0.06;
+    if (bottomInset > 0) {
+      // Lift the tree so its ground line and props clear the bottom rail, while
+      // keeping the crown comfortably below the top bar.
+      const viewHeight = Math.max(1, container.clientHeight);
+      const worldPerPixel = (2 * distance * Math.tan(vFov / 2)) / viewHeight;
+      target.y -= bottomInset * worldPerPixel * 0.2;
+    }
 
     controls.target.copy(target);
     const direction = new THREE.Vector3(0.05, 0.025, 1).normalize();
@@ -350,6 +367,7 @@ export function createViewer(container) {
     const oldBackground = scene.background;
     const shadowVisible = shadowGroup.visible;
     const floorVisible = floor.visible;
+    const furnitureVisible = furniture ? furniture.visible : false;
     const oldSize = new THREE.Vector2();
     renderer.getSize(oldSize);
     const oldRatio = renderer.getPixelRatio();
@@ -364,6 +382,7 @@ export function createViewer(container) {
       renderer.setClearColor(0x000000, 0);
       shadowGroup.visible = false;
       floor.visible = false;
+      if (furniture) furniture.visible = false;
     }
 
     renderer.render(scene, camera);
@@ -372,6 +391,7 @@ export function createViewer(container) {
     scene.background = oldBackground;
     shadowGroup.visible = shadowVisible;
     floor.visible = floorVisible;
+    if (furniture) furniture.visible = furnitureVisible;
     renderer.setPixelRatio(oldRatio);
     renderer.setSize(viewWidth, viewHeight, false);
     camera.aspect = viewWidth / viewHeight;
@@ -387,6 +407,7 @@ export function createViewer(container) {
     controls,
     shadowGroup,
     floor,
+    setFurniture,
     resize,
     frame,
     setSun,
