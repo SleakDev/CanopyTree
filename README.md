@@ -18,8 +18,8 @@ and the preset rail along the bottom.*
 - **Live controls** — trunk, limbs, crown, leaves, and scene sliders rebuild the tree
   in place (typically 60–160 ms).
 - **Seven presets** — Reference Oak, Lush Broadleaf, Young Sapling, Windblown, Bonsai,
-  Autumn, and Cherry Blossom, each with its own seed and palette. Preset cards show
-  live-rendered thumbnails.
+  Autumn, and Cherry Blossom, each with its own seed and palette. Preset cards use
+  pre-rendered thumbnails, so the first load only grows the tree on stage.
 - **Instanced foliage** — thousands of individually curved, textured leaf cards arranged
   in rosettes, with per-leaf color variation, a wind shader, and quality-based LOD.
 - **Studio scene** — warm-gray gradient backdrop, three-point lighting, soft baked
@@ -33,8 +33,9 @@ and the preset rail along the bottom.*
 - **View settings** — hide the foliage or the wood to inspect structure, or switch the
   stage to flat gray or wireframe shading. These are preview-only and never affect
   exports, presets, or share links.
-- **Responsive UI** — desktop side panel and a mobile bottom-sheet drawer, collapsible
-  controls, keyboard shortcuts, and a help guide.
+- **Responsive UI** — fixed side panel on desktop and tablet, a bottom-sheet drawer on
+  phones and short landscape viewports, collapsible controls, keyboard shortcuts, and
+  a help guide.
 
 ## Quick start
 
@@ -242,8 +243,11 @@ thumbnails, and exports together.
 ```
 index.html
 vite.config.js
+vercel.json         immutable caching for versioned preset art
 docs/
   canopytree-screenshot.png   studio screenshot used above
+public/
+  thumbs/v1/        pre-rendered preset rail images
 src/
   main.js          app bootstrap, rebuild loop, dev hook
   state.js         defaults, presets, parameter metadata, URL state
@@ -271,8 +275,12 @@ src/
   `rebuild()`, `frame()`, `render()`, and `look(position, target)` for inspection.
 - Rebuilds are scheduled with `setTimeout` rather than `requestAnimationFrame`, so
   generation still completes when the tab is backgrounded.
+- Preset rail images are pre-rendered files in `public/thumbs/v1/` (~14 KB each), so
+  page load never builds extra trees or spins up a second WebGL context. `Save` still
+  captures a thumbnail from the live canvas for custom looks.
 
 ## Credits
 
-Built with [three.js](https://threejs.org/) and [Vite](https://vitejs.dev/). The look
-is inspired by the supplied stylized reference tree.
+Built with [three.js](https://threejs.org/) and [Vite](https://vitejs.dev/). Source is on
+[GitHub](https://github.com/SleakDev/CanopyTree). The look is inspired by the supplied
+stylized reference tree.

@@ -338,12 +338,30 @@ const PRESET_OVERRIDES = {
   },
 };
 
+/**
+ * Built-in rail art is pre-rendered so first load never builds extra trees.
+ * Bump the folder (v1 -> v2) whenever a preset's values or the foliage look
+ * change, otherwise browsers and the CDN keep serving the old picture.
+ */
+const PRESET_THUMBNAIL_DIR = 'thumbs/v1';
+
+const PRESET_THUMBNAILS = {
+  reference: `${PRESET_THUMBNAIL_DIR}/reference.webp`,
+  lush: `${PRESET_THUMBNAIL_DIR}/lush.webp`,
+  sapling: `${PRESET_THUMBNAIL_DIR}/sapling.webp`,
+  windblown: `${PRESET_THUMBNAIL_DIR}/windblown.webp`,
+  bonsai: `${PRESET_THUMBNAIL_DIR}/bonsai.webp`,
+  autumn: `${PRESET_THUMBNAIL_DIR}/autumn.webp`,
+  cherry: `${PRESET_THUMBNAIL_DIR}/cherry.webp`,
+};
+
 export const PRESETS = Object.entries(PRESET_OVERRIDES).map(([id, preset]) => ({
   id,
   name: preset.name,
   blurb: preset.blurb,
   tone: preset.tone,
   seed: preset.seed,
+  thumbnail: PRESET_THUMBNAILS[id] ?? null,
   params: {
     ...DEFAULTS,
     ...preset.values,

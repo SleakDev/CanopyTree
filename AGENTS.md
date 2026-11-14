@@ -43,6 +43,7 @@ Data flows in one direction:
 
 ```
 index.html
+  ├─ public/thumbs/v1/       pre-rendered preset rail images
   └─ src/main.js            app bootstrap, state owner, rebuild loop, export plumbing
        ├─ src/state.js      DEFAULTS, PARAM_META, presets, URL state, saved presets
        ├─ src/ui.js         panel DOM, controls, tabs, modals, shortcuts, mobile sheet
@@ -213,14 +214,22 @@ do not reintroduce viewport-dependent output.
 
 - Desktop panel is a fixed side panel. Collapsing it reveals the floating **Tune**
   button. The state is persisted in `canopytree-panel-collapsed`.
-- At `max-width: 1120px`, the panel becomes a bottom sheet. The sheet uses
-  `z-index: 31`, above the `.mobile-scrim` at `30`, so it cannot be dimmed or blocked
-  by its own scrim.
+- Tablets keep that fixed side panel; only phones and short landscape viewports
+  (`max-width: 599px` or height under 600px) use the bottom sheet. The breakpoint must
+  stay in sync with `sidePanelQuery` in `src/ui.js`.
+- The sheet uses `z-index: 31`, above the `.mobile-scrim` at `30`, so it cannot be
+  dimmed or blocked by its own scrim.
 - `body.panel-open` controls sheet visibility; tapping the scrim or the close button
   dismisses it.
 - Verify mobile changes at a narrow viewport (about 420 px), including tab clicks,
   close, scrim tap, and focus behavior.
 - Preserve touch targets and safe-area insets (`env(safe-area-inset-bottom)`).
+- The theme, seed, and export controls stay in the top bar on phones; Share and Help
+  are the first actions to collapse. Never hide the theme toggle, or dark mode becomes
+  unreachable on small screens.
+- Top bar below 1120 px: the seed control flexes (max 340 px) and its “SEED” label
+  drops, so the action row never overlaps it. The brand tag drops at 860 px. Keep
+  `.top-actions > *` non-shrinking; the seed column is what gives way.
 - The loading overlay is centered in the viewport and covers long rebuilds. While the
   mobile sheet is open it is hidden, so it cannot ghost through the translucent panel;
   the panel footer carries the busy state instead.
@@ -297,7 +306,12 @@ format changes.
    `values` (only overrides of `DEFAULTS`).
 2. Keep the seven-preset keyboard mapping in mind; the rail and `1`–`7` shortcuts are
    position-based.
-3. Thumbnails are generated live; do not commit image files for them.
+3. Add its image path to `PRESET_THUMBNAILS` in `src/state.js`, then render the art with
+   `__canopy.thumbnailData()` and save the result under `public/thumbs/<version>/`.
+   Built-ins never generate thumbnails at runtime; only imported looks without art
+   fall back to the lazy renderer.
+4. Bump `PRESET_THUMBNAIL_DIR` (`v1` → `v2`) whenever a preset's values, the foliage
+   look, or the thumbnail framing change, so caches fetch fresh images.
 
 ### Change export sizes
 
@@ -356,6 +370,7 @@ In dev builds only, `window.__canopy` exposes:
 - `render()` — draw one frame.
 - `frame()` — reframe the camera.
 - `look(position, target)` — set camera and target.
+- `thumbnailData(ids?)` — render preset rail art at 360×393 and return `{ id: dataUrl }`.
 
 Example checks:
 
@@ -375,6 +390,8 @@ __canopy.tree.stats; // { leaves, rosettes, branches, vertices, triangles, ms }
 - Do not remove the marching-cubes weld before decimation.
 - Do not change ground/root/floor constants independently.
 - Do not rebuild on every live tick of the expensive voxel sliders.
+- Do not generate preset thumbnails during boot or on the first-paint path; built-in
+  art ships in `public/thumbs/v1/` and only missing art uses the lazy fallback.
 - Do not add runtime dependencies casually; the project is intentionally small.
 - Do not leave stale geometry, materials, or textures undisposed after a rebuild.
 - Do not remove accessibility labels, focus states, or keyboard shortcuts.

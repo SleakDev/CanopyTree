@@ -61,6 +61,7 @@ export function createUI(options) {
     onSavePreset,
     onImportPresets,
     onDeletePreset,
+    onThumbnailNeeded,
     view,
     onViewChange,
   } = options;
@@ -134,6 +135,11 @@ export function createUI(options) {
   };
   let panelCollapsed = false;
   let looksCollapsed = false;
+
+  // Must match the tablet side-panel media query in styles.css: tablets keep the
+  // desktop panel, while phones and short landscape viewports use the sheet.
+  const sidePanelQuery = window.matchMedia('(min-width: 600px) and (min-height: 600px)');
+
   try {
     panelCollapsed = localStorage.getItem('canopytree-panel-collapsed') === '1';
   } catch {
@@ -411,11 +417,36 @@ export function createUI(options) {
 
   /* ---------------------------------------------------------- preset cards */
 
+  const thumbnailRequests = new Set();
+
+  /**
+   * Built-in presets ship their art, and custom presets store a canvas capture.
+   * This only fires for imported looks without art or a failed image request,
+   * so it stays off the critical path and never runs during first paint.
+   */
+  function requestThumbnail(id, { immediate = false, force = false } = {}) {
+    if (!id || thumbnailRequests.has(id) || !onThumbnailNeeded) return;
+    thumbnailRequests.add(id);
+    const run = () => {
+      Promise.resolve(onThumbnailNeeded(id, { force })).catch(() => {});
+    };
+    if (immediate) run();
+    else if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 2500 });
+    else setTimeout(run, 1500);
+  }
+
   function paintThumbnail(card, dataUrl) {
     const thumb = card.querySelector('.look-thumb');
     const image = card.querySelector('img');
     if (!thumb || !image || !dataUrl) return;
+    thumb.classList.remove('is-ready');
     image.onload = () => thumb.classList.add('is-ready');
+    image.onerror = () => {
+      image.onerror = null;
+      image.removeAttribute('src');
+      thumb.classList.remove('is-ready');
+      requestThumbnail(card.dataset.preset, { immediate: true, force: true });
+    };
     image.src = dataUrl;
   }
 
@@ -429,11 +460,12 @@ export function createUI(options) {
     button.innerHTML = `
       <span class="look-thumb" style="--tone:${preset.tone}">
         <span class="look-fallback">${LEAF_ICON}</span>
-        <img alt="" draggable="false" />
+        <img alt="" draggable="false" decoding="async" />
       </span>
       <span class="look-name">${preset.name}</span>
     `;
     if (preset.thumbnail) paintThumbnail(button, preset.thumbnail);
+    else requestThumbnail(preset.id);
     button.addEventListener('click', () => {
       onPresetSelect(preset.id);
       dismissHint();
@@ -724,7 +756,7 @@ export function createUI(options) {
   }
 
   function setPanelCollapsed(collapsed) {
-    if (window.innerWidth <= 1120) {
+    if (!sidePanelQuery.matches) {
       if (collapsed) closeMobilePanel();
       else openMobilePanel();
       return;
@@ -923,6 +955,18 @@ export function createUI(options) {
     note.textContent =
       'Each tree is deterministic: the seed and every slider create the same result. Copy a share link to keep a look, or export a PNG or GLB to take it elsewhere. View settings are preview-only and never reach exports. The Voxel tab rebuilds the wood as a seamless remesh; its blocky grid view is diagnostic only.';
     modal.appendChild(note);
+
+    const links = document.createElement('div');
+    links.className = 'help-links';
+    links.innerHTML = `
+      <a class="soft-button help-link" href="https://github.com/SleakDev/CanopyTree" target="_blank" rel="noreferrer noopener">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 2.2c-5.4 0-9.8 4.4-9.8 9.8 0 4.3 2.8 8 6.7 9.3.5.1.7-.2.7-.5v-1.7c-2.7.6-3.3-1.2-3.3-1.2-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 0 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.5-1.1-4.5-4.9 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.7 1a9.3 9.3 0 0 1 4.9 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.8-2.3 4.6-4.5 4.9.4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5a9.8 9.8 0 0 0 6.7-9.3c0-5.4-4.4-9.8-9.8-9.8Z" fill="currentColor"/>
+        </svg>
+        <span>Source on GitHub</span>
+      </a>
+    `;
+    modal.appendChild(links);
 
     modal.addEventListener('click', (event) => {
       if (event.target.closest('[data-close]')) closeOverlay();
@@ -1505,7 +1549,7 @@ export function createUI(options) {
   }
 
   window.addEventListener('resize', () => {
-    if (window.innerWidth > 1120) closeMobilePanel();
+    if (sidePanelQuery.matches) closeMobilePanel();
   });
 
   setTheme(theme, { notify: false });

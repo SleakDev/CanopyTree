@@ -328,6 +328,11 @@ svg {
   min-width: 0;
 }
 
+/* Icon links must keep their hit area; the seed column is the one that gives way. */
+.top-actions > * {
+  flex: 0 0 auto;
+}
+
 .icon-button,
 .soft-button,
 .primary-button {
@@ -343,6 +348,10 @@ svg {
 .icon-button {
   width: 36px;
   color: var(--muted);
+}
+
+a.icon-button {
+  text-decoration: none;
 }
 
 .icon-button:hover {
@@ -1724,6 +1733,25 @@ kbd {
   color: var(--muted);
 }
 
+.help-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.help-link {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.help-link svg {
+  width: 16px;
+  height: 16px;
+}
+
 /* ------------------------------------------------------------------ toast */
 
 .toast-root {
@@ -1933,6 +1961,31 @@ kbd {
 /* -------------------------------------------------------------- responsive */
 
 @media (max-width: 1120px) {
+  /* Keep the centered look but let the seed give way before the actions do.
+     Without this the action row overflows into the seed control. */
+  .topbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .seed-control {
+    width: min(100%, 340px);
+    min-width: 0;
+  }
+
+  .seed-label {
+    display: none;
+  }
+
+  .seed-field {
+    flex: 1;
+    min-width: 0;
+  }
+
+  #seed-input {
+    width: 100%;
+    min-width: 0;
+  }
+
   .looks {
     right: 16px;
   }
@@ -2075,6 +2128,12 @@ kbd {
   .ui-reveal {
     top: 12px;
     right: 12px;
+  }
+}
+
+@media (max-width: 860px) {
+  .brand-tag {
+    display: none;
   }
 }
 
@@ -2230,6 +2289,52 @@ kbd {
   }
 }
 
+/* Tablets use the same fixed side panel as desktop instead of the bottom sheet.
+   The height guard keeps short landscape phones on the sheet, where it fits. */
+@media (min-width: 600px) and (min-height: 600px) and (max-width: 1120px) {
+  .panel {
+    top: 88px;
+    left: auto;
+    right: 16px;
+    bottom: 180px;
+    width: 334px;
+    max-height: none;
+    z-index: 15;
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+    border-radius: var(--radius-lg);
+    animation: rise-in 0.6s 0.06s var(--ease) both;
+    transition: opacity 0.26s ease, transform 0.34s var(--ease);
+  }
+
+  /* The entrance animation fills forwards, so a collapsed panel needs it off
+     before the class transform can slide it away. */
+  .panel.panel-entered,
+  body.panel-collapsed .panel {
+    animation: none;
+  }
+
+  body.panel-collapsed .panel {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(calc(100% + 28px));
+  }
+
+  .mobile-scrim,
+  body.panel-open .mobile-scrim {
+    display: none;
+  }
+
+  .tune-fab {
+    display: none;
+  }
+
+  body.panel-collapsed .tune-fab {
+    display: inline-flex;
+  }
+}
+
 @media (max-width: 520px) {
   .view-controls {
     top: 68px;
@@ -2258,10 +2363,6 @@ kbd {
   #seed-input {
     width: 100%;
     min-width: 0;
-  }
-
-  #theme-button {
-    display: none;
   }
 
   .looks {

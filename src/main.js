@@ -108,6 +108,7 @@ const ui = createUI({
   onSavePreset: saveCustomPreset,
   onImportPresets: importPresetFile,
   onDeletePreset: deleteCustomPreset,
+  onThumbnailNeeded: ensurePresetThumbnail,
   view,
   onViewChange: setViewState,
 });
@@ -147,6 +148,19 @@ if (import.meta.env.DEV) {
       viewer.controls.target.set(...target);
       viewer.controls.update();
       viewer.renderOnce();
+    },
+    /**
+     * Re-render the shipped preset art. Use this after changing a preset or the
+     * foliage look, then save each returned image under `public/thumbs/<v>/`.
+     */
+    thumbnailData: async (ids = null) => {
+      const list = (ids ? ids.map((id) => findPreset(id)) : PRESETS).filter(Boolean);
+      const out = {};
+      for (const preset of list) {
+        out[preset.id] = await renderPresetThumbnail(preset);
+      }
+      disposeThumbnailLab();
+      return out;
     },
   };
 }
@@ -708,6 +722,10 @@ window.addEventListener('hashchange', () => {
 
 /* -------------------------------------------------------------- thumbnails */
 
+const THUMBNAIL_WIDTH = 360;
+const THUMBNAIL_HEIGHT = 393;
+const THUMBNAIL_CACHE_KEY = 'canopytree-thumbnails-v4';
+
 function createThumbnailBackground() {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -740,125 +758,190 @@ function createThumbnailShadow() {
   return texture;
 }
 
-let thumbnailsStarted = false;
+/**
+ * Built-in presets ship pre-rendered art in `public/thumbs`, so this offscreen
+ * studio only exists when a file is missing or an imported look has no capture.
+ * A second WebGL context is expensive; build it on demand and release it as soon
+ * as the queue drains so it never competes with the live viewport.
+ */
+let thumbnailLab = null;
 
-async function generateThumbnails() {
-  if (thumbnailsStarted) return;
-  thumbnailsStarted = true;
-
-  let cache = {};
+function getThumbnailLab() {
+  if (thumbnailLab) return thumbnailLab;
   try {
-    cache = JSON.parse(sessionStorage.getItem('canopytree-thumbnails-v3') || '{}');
-  } catch {
-    cache = {};
-  }
-
-  const missing = [];
-  for (const preset of PRESETS) {
-    if (cache[preset.id]) ui.setPresetThumbnail(preset.id, cache[preset.id]);
-    else missing.push(preset);
-  }
-  if (!missing.length) return;
-
-  let renderer;
-  try {
-    renderer = new THREE.WebGLRenderer({
+    const renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: false,
       preserveDrawingBuffer: true,
       powerPreference: 'low-power',
     });
-    renderer.setSize(240, 262, false);
+    renderer.setSize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, false);
     renderer.setPixelRatio(1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
+
+    const scene = new THREE.Scene();
+    const background = createThumbnailBackground();
+    scene.background = background;
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8b7d65, 1.3));
+    const key = new THREE.DirectionalLight(0xfff4e2, 2.3);
+    key.position.set(-4, 8, 7);
+    scene.add(key);
+    const fill = new THREE.DirectionalLight(0xd3e2ff, 0.7);
+    fill.position.set(6, 4, -5);
+    scene.add(fill);
+
+    const shadowTexture = createThumbnailShadow();
+    const shadowMaterial = new THREE.MeshBasicMaterial({
+      map: shadowTexture,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMaterial);
+    shadow.rotation.x = -Math.PI / 2;
+    scene.add(shadow);
+
+    const camera = new THREE.PerspectiveCamera(
+      35,
+      THUMBNAIL_WIDTH / THUMBNAIL_HEIGHT,
+      0.1,
+      100,
+    );
+
+    thumbnailLab = {
+      renderer,
+      scene,
+      camera,
+      shadow,
+      shadowMaterial,
+      shadowTexture,
+      background,
+      sphere: new THREE.Sphere(),
+      direction: new THREE.Vector3(0.1, 0.08, 1).normalize(),
+    };
+    return thumbnailLab;
   } catch (error) {
     console.warn('Thumbnail renderer unavailable', error);
-    return;
+    return null;
   }
+}
 
-  const scene = new THREE.Scene();
-  const background = createThumbnailBackground();
-  scene.background = background;
-
-  const hemisphere = new THREE.HemisphereLight(0xffffff, 0x8b7d65, 1.3);
-  scene.add(hemisphere);
-  const key = new THREE.DirectionalLight(0xfff4e2, 2.3);
-  key.position.set(-4, 8, 7);
-  scene.add(key);
-  const fill = new THREE.DirectionalLight(0xd3e2ff, 0.7);
-  fill.position.set(6, 4, -5);
-  scene.add(fill);
-
-  const shadowTexture = createThumbnailShadow();
-  const shadowMaterial = new THREE.MeshBasicMaterial({
-    map: shadowTexture,
-    transparent: true,
-    depthWrite: false,
-    toneMapped: false,
-  });
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMaterial);
-  shadow.rotation.x = -Math.PI / 2;
-  scene.add(shadow);
-
-  const camera = new THREE.PerspectiveCamera(35, 240 / 262, 0.1, 100);
-  const sphere = new THREE.Sphere();
-  const direction = new THREE.Vector3(0.1, 0.08, 1).normalize();
-
-  for (const preset of missing) {
-    await new Promise((resolve) => setTimeout(resolve, 45));
-    let tree;
-    try {
-      const params = {
-        ...preset.params,
-        quality: 'low',
-        leafDensity: Math.min(preset.params.leafDensity, 0.9),
-        wind: 0,
-      };
-      tree = await generateTree(params);
-      scene.add(tree.group);
-
-      tree.bounds.getBoundingSphere(sphere);
-      const vFov = THREE.MathUtils.degToRad(camera.fov);
-      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-      const distance = (sphere.radius / Math.sin(Math.min(vFov, hFov) / 2)) * 1.1;
-      camera.position.copy(sphere.center).addScaledVector(direction, distance);
-      camera.lookAt(sphere.center.x, sphere.center.y - sphere.radius * 0.03, sphere.center.z);
-
-      shadow.position.set(sphere.center.x, 0.006, sphere.center.z);
-      const baseRadius = Math.max(tree.bounds.max.x - tree.bounds.min.x, tree.bounds.max.z - tree.bounds.min.z);
-      shadow.scale.set(baseRadius * 0.52, baseRadius * 0.34, 1);
-
-      renderer.render(scene, camera);
-      const dataUrl = renderer.domElement.toDataURL('image/png');
-      ui.setPresetThumbnail(preset.id, dataUrl);
-      cache[preset.id] = dataUrl;
-    } catch (error) {
-      console.warn(`Could not render thumbnail for ${preset.id}`, error);
-    } finally {
-      if (tree) {
-        scene.remove(tree.group);
-        disposeTree(tree);
-      }
-    }
-  }
-
-  try {
-    sessionStorage.setItem('canopytree-thumbnails-v3', JSON.stringify(cache));
-  } catch {
-    /* cache is optional */
-  }
-
+function disposeThumbnailLab() {
+  if (!thumbnailLab) return;
+  const { renderer, scene, shadow, shadowMaterial, shadowTexture, background } = thumbnailLab;
   scene.remove(shadow);
   shadow.geometry.dispose();
   shadowMaterial.dispose();
   shadowTexture.dispose();
   background.dispose();
   renderer.dispose();
+  renderer.forceContextLoss();
+  thumbnailLab = null;
+}
+
+async function renderPresetThumbnail(preset) {
+  const lab = getThumbnailLab();
+  if (!lab) return null;
+  // Same cheap settings the rail always used, so static and fallback art match.
+  const params = {
+    ...preset.params,
+    quality: 'low',
+    leafDensity: Math.min(preset.params.leafDensity, 0.9),
+    wind: 0,
+  };
+  const tree = await generateTree(params);
+  try {
+    lab.scene.add(tree.group);
+    tree.bounds.getBoundingSphere(lab.sphere);
+    const vFov = THREE.MathUtils.degToRad(lab.camera.fov);
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * lab.camera.aspect);
+    const distance = (lab.sphere.radius / Math.sin(Math.min(vFov, hFov) / 2)) * 1.1;
+    lab.camera.position.copy(lab.sphere.center).addScaledVector(lab.direction, distance);
+    lab.camera.lookAt(
+      lab.sphere.center.x,
+      lab.sphere.center.y - lab.sphere.radius * 0.03,
+      lab.sphere.center.z,
+    );
+    lab.shadow.position.set(lab.sphere.center.x, 0.006, lab.sphere.center.z);
+    const baseRadius = Math.max(
+      tree.bounds.max.x - tree.bounds.min.x,
+      tree.bounds.max.z - tree.bounds.min.z,
+    );
+    lab.shadow.scale.set(baseRadius * 0.52, baseRadius * 0.34, 1);
+    lab.renderer.render(lab.scene, lab.camera);
+    return lab.renderer.domElement.toDataURL('image/webp', 0.92);
+  } finally {
+    lab.scene.remove(tree.group);
+    disposeTree(tree);
+  }
+}
+
+let thumbnailCache = null;
+let thumbnailQueue = Promise.resolve();
+const thumbnailRequests = new Map();
+
+function loadThumbnailCache() {
+  if (thumbnailCache) return thumbnailCache;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(THUMBNAIL_CACHE_KEY) || '{}');
+    thumbnailCache = parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    thumbnailCache = {};
+  }
+  return thumbnailCache;
+}
+
+function storeThumbnail(id, dataUrl) {
+  const cache = loadThumbnailCache();
+  cache[id] = dataUrl;
+  try {
+    localStorage.setItem(THUMBNAIL_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    /* cache is optional */
+  }
+}
+
+/**
+ * Fallback for presets without shipped art. Generation is serialized so the
+ * offscreen lab never holds two trees at once, and the result is cached so a
+ * missing image costs one build per browser, not one per page load.
+ */
+function ensurePresetThumbnail(id, { force = false } = {}) {
+  if (thumbnailRequests.has(id)) return thumbnailRequests.get(id);
+  const preset = findPreset(id);
+  if (!preset) return Promise.resolve(null);
+  if (preset.thumbnail && !force) return Promise.resolve(null);
+
+  const cached = loadThumbnailCache()[id];
+  if (cached) {
+    ui.setPresetThumbnail(id, cached);
+    return Promise.resolve(cached);
+  }
+
+  const task = thumbnailQueue.then(async () => {
+    try {
+      const dataUrl = await renderPresetThumbnail(preset);
+      if (!dataUrl) return null;
+      storeThumbnail(id, dataUrl);
+      ui.setPresetThumbnail(id, dataUrl);
+      return dataUrl;
+    } catch (error) {
+      console.warn(`Could not render a thumbnail for ${preset.name}`, error);
+      return null;
+    } finally {
+      thumbnailRequests.delete(id);
+      if (!thumbnailRequests.size) disposeThumbnailLab();
+    }
+  });
+
+  thumbnailQueue = task.catch(() => {});
+  thumbnailRequests.set(id, task);
+  return task;
 }
 
 /* ------------------------------------------------------------------- boot */
 
 scheduleRebuild({ frame: true, delay: 0 });
-window.setTimeout(generateThumbnails, 900);
