@@ -3,6 +3,7 @@ import {
   PARAM_GROUPS,
   PARAM_META,
   PRESETS,
+  SPECIES,
   clampParam,
 } from './state.js';
 import { randomSeed, sanitizeSeed } from './rng.js';
@@ -51,6 +52,7 @@ export function createUI(options) {
     onSeedChange,
     onRegenerate,
     onPresetSelect,
+    onSpeciesSelect,
     onSurprise,
     onReset,
     onShare,
@@ -93,6 +95,7 @@ export function createUI(options) {
     helpButton: document.getElementById('help-button'),
     exportButton: document.getElementById('export-button'),
     presetRail: document.getElementById('preset-rail'),
+    speciesChips: document.getElementById('species-chips'),
     savePresetButton: document.getElementById('save-preset-button'),
     importPresetButton: document.getElementById('import-preset-button'),
     presetFileInput: document.getElementById('preset-file-input'),
@@ -111,6 +114,7 @@ export function createUI(options) {
 
   let uid = 0;
   let activeTab = 'trunk';
+  let activeSpecies = 'broadleaf';
   let seedHistory = [];
   let seedIndex = -1;
   let activeOverlay = null;
@@ -455,6 +459,7 @@ export function createUI(options) {
     button.type = 'button';
     button.className = 'look-card';
     button.dataset.preset = preset.id;
+    button.dataset.species = preset.species;
     button.title = preset.blurb;
     button.setAttribute('role', 'listitem');
     button.innerHTML = `
@@ -476,6 +481,39 @@ export function createUI(options) {
   for (const preset of PRESETS) {
     dom.presetRail.appendChild(makePresetCard(preset));
   }
+
+  function setActiveSpecies(id) {
+    const next = SPECIES.some((species) => species.id === id) ? id : 'broadleaf';
+    activeSpecies = next;
+    for (const chip of dom.speciesChips?.querySelectorAll('[data-species]') ?? []) {
+      const active = chip.dataset.species === next;
+      chip.classList.toggle('is-active', active);
+      chip.setAttribute('aria-selected', active ? 'true' : 'false');
+      chip.tabIndex = active ? 0 : -1;
+    }
+    for (const card of dom.presetRail.querySelectorAll('.look-card[data-preset]')) {
+      card.hidden = card.dataset.species !== next;
+    }
+  }
+
+  for (const species of SPECIES) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'species-chip';
+    chip.dataset.species = species.id;
+    chip.setAttribute('role', 'tab');
+    chip.setAttribute('aria-selected', species.id === activeSpecies ? 'true' : 'false');
+    chip.title = species.blurb;
+    chip.textContent = species.label;
+    chip.addEventListener('click', () => {
+      if (species.id === activeSpecies) return;
+      setActiveSpecies(species.id);
+      onSpeciesSelect?.(species.id);
+      dismissHint();
+    });
+    dom.speciesChips?.appendChild(chip);
+  }
+  setActiveSpecies(activeSpecies);
 
   const surprise = document.createElement('button');
   surprise.type = 'button';
@@ -929,7 +967,7 @@ export function createUI(options) {
       ['Hide branches', ['B']],
       ['Gray shading', ['G']],
       ['Wireframe', ['W']],
-      ['Switch looks', ['1', '–', '8']],
+      ['Switch looks', ['1', '–', '9']],
       ['Turntable', ['T']],
       ['Seed history', ['Alt', '← / →']],
     ];
@@ -953,7 +991,7 @@ export function createUI(options) {
     const note = document.createElement('div');
     note.className = 'help-note';
     note.textContent =
-      'Each tree is deterministic: the seed and every slider create the same result. Copy a share link to keep a look, or export a PNG or GLB to take it elsewhere. View settings are preview-only and never reach exports. The Voxel tab rebuilds the wood as a seamless remesh; its blocky grid view is diagnostic only.';
+      'Each tree is deterministic: the seed, species, and every slider create the same result. Species chips above the Looks rail switch between structural families, and each family carries its own presets. Copy a share link to keep a look, or export a PNG or GLB to take it elsewhere. View settings are preview-only and never reach exports. The Voxel tab rebuilds the wood as a seamless remesh; its blocky grid view is diagnostic only.';
     modal.appendChild(note);
 
     const links = document.createElement('div');
@@ -991,6 +1029,7 @@ export function createUI(options) {
     let framing = 'current';
     let sizeIndex = 1;
     let transparent = false;
+    let windAnimation = false;
     let busy = false;
 
     const formatBlock = document.createElement('div');
@@ -1044,6 +1083,13 @@ export function createUI(options) {
         <div class="option-label"><span>Geometry</span><span class="small-note">Leaf instances baked</span></div>
         <p class="modal-sub" style="margin-top:0">A single optimized mesh with bark and foliage colors. Best for Blender, Unity, or three.js.</p>
       </div>
+      <div class="option-block">
+        <div class="option-label">
+          <span>Wind animation</span>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-label="Wind animation"></button>
+        </div>
+        <p class="modal-sub" data-wind-note style="margin-top:0">Off by default: the model stays static. Turning it on adds a skinned 12 s loop and several megabytes, roughly 8 MB on a dense tree.</p>
+      </div>
     `;
     modal.appendChild(glbBlock);
 
@@ -1065,7 +1111,7 @@ export function createUI(options) {
 
     const fine = document.createElement('p');
     fine.className = 'fine-print';
-    fine.textContent = 'PNG renders at a fixed pixel size. Square and 16:9 keep the tree vertically framed; Match view uses the current viewport aspect. Center tree frames the tree like the F key, then restores your live view. GLB contains the tree only, not the studio floor.';
+    fine.textContent = 'PNG renders at a fixed pixel size. Square and 16:9 keep the tree vertically framed; Match view uses the current viewport aspect. Center tree frames the tree like the F key, then restores your live view. Exports freeze the wind at rest, so the same seed always renders the same image. GLB contains the tree only, not the studio floor; wind animation is an optional skinned loop.';
     modal.appendChild(fine);
 
     const viewportSize = () => {
@@ -1104,7 +1150,8 @@ export function createUI(options) {
         const { width, height } = outputSize();
         summary.innerHTML = `<span>Output</span><strong>${numberFormat.format(width)} × ${numberFormat.format(height)} px${framing === 'center' ? ' · centered' : ''}</strong>`;
       } else {
-        summary.innerHTML = `<span>Foliage</span><strong>${numberFormat.format(stats.leaves)} leaves · ${numberFormat.format(stats.branches)} limbs</strong>`;
+        const windLabel = windAnimation ? 'animated 12 s loop' : 'static pose';
+        summary.innerHTML = `<span>Model</span><strong>${numberFormat.format(stats.leaves)} leaves · ${numberFormat.format(stats.branches)} limbs · ${windLabel}</strong>`;
       }
     };
 
@@ -1174,6 +1221,23 @@ export function createUI(options) {
       transparentSwitch.setAttribute('aria-checked', transparent ? 'true' : 'false');
     });
 
+    const windSwitch = glbBlock.querySelector('.switch');
+    const windNote = glbBlock.querySelector('[data-wind-note]');
+    const windStrength = Number(getParams().wind) || 0;
+    if (windStrength <= 0) {
+      windSwitch.disabled = true;
+      windSwitch.setAttribute('aria-disabled', 'true');
+      windNote.textContent = 'Wind is at zero. Raise it in the Scene tab to animate the model.';
+    } else {
+      windSwitch.addEventListener('click', () => {
+        if (busy) return;
+        windAnimation = !windAnimation;
+        windSwitch.classList.toggle('is-on', windAnimation);
+        windSwitch.setAttribute('aria-checked', windAnimation ? 'true' : 'false');
+        updateSummary();
+      });
+    }
+
     modal.addEventListener('click', (event) => {
       if (event.target.closest('[data-close]')) closeOverlay();
     });
@@ -1199,10 +1263,10 @@ export function createUI(options) {
           downloadDataUrl(dataUrl, filename);
           showToast(`PNG saved · ${dimensions.width} × ${dimensions.height}`);
         } else {
-          const blob = await onExport('glb', {});
+          const blob = await onExport('glb', { animated: windAnimation });
           const filename = `canopytree-${seed}-${stamp}.glb`;
           downloadBlob(blob, filename);
-          showToast('3D model saved');
+          showToast(windAnimation ? 'Animated 3D model saved' : '3D model saved');
         }
       } catch (error) {
         console.error(error);
@@ -1440,6 +1504,7 @@ export function createUI(options) {
       seedHistory.push(params.seed);
       seedIndex = seedHistory.length - 1;
     }
+    setActiveSpecies(params.species ?? 'broadleaf');
     setActivePreset(presetId);
   }
 
@@ -1525,7 +1590,8 @@ export function createUI(options) {
     } else if (event.key === '?') {
       openHelp();
     } else if (/^[1-9]$/.test(event.key)) {
-      const preset = PRESETS[Number(event.key) - 1];
+      const visible = PRESETS.filter((preset) => preset.species === activeSpecies);
+      const preset = visible[Number(event.key) - 1];
       if (preset) onPresetSelect(preset.id);
     } else if (key === 'e') {
       openExport();

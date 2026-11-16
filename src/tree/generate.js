@@ -28,7 +28,8 @@ export async function generateTree(params) {
     bounds,
     bark,
     foliage,
-    windUniforms: foliage.uniforms,
+    skeleton,
+    windUniforms: [...foliage.uniforms, bark.wind],
     stats: {
       leaves: foliage.leafCount,
       rosettes: foliage.rosetteCount,

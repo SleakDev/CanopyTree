@@ -413,7 +413,164 @@ function growBranch({
   }
 }
 
+/**
+ * Conifer branch radius is tied to the leader at the whorl height, not to the
+ * trunk top, so every whorl meets the trunk with its own proportion.
+ */
+function radiusAt(radii, t) {
+  const scaled = clamp(t, 0, 1) * (radii.length - 1);
+  const index = Math.min(radii.length - 2, Math.floor(scaled));
+  const local = scaled - index;
+  return THREE.MathUtils.lerp(radii[index], radii[index + 1], local);
+}
+
+function buildConiferTrunk(params, rng, noise, height) {
+  const count = 12;
+  const points = [];
+  const radii = [];
+  const leanX = params.lean * height * 0.1;
+  const leanZ = rng.range(-0.04, 0.04);
+  const wobbleSeed = rng.range(0, 100);
+  const tipRadius = Math.max(0.014, params.trunkRadius * params.taper * 0.07);
+
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1);
+    const y = height * t;
+    const bend = Math.pow(t, 1.5);
+    // The wobble fades out at the base so the root sleeve blends cleanly, and
+    // stays tiny at the apex so the leader reads straight.
+    const wobble = smoothstep(0.02, 0.28, t);
+    const x =
+      leanX * bend +
+      (noise.fbm(wobbleSeed + t * 1.2, 0.4, 2.1, 2) * 0.05 + params.gnarl * 0.02 * Math.sin(t * 4.6)) * wobble;
+    const z =
+      leanZ * bend +
+      (noise.fbm(1.3, wobbleSeed + t * 1.1, 7.2, 2) * 0.045 + params.gnarl * 0.016 * Math.cos(t * 3.9)) * wobble;
+    points.push(new THREE.Vector3(x, y, z));
+    const taperT = Math.pow(t, 0.9);
+    radii.push(THREE.MathUtils.lerp(params.trunkRadius, tipRadius, taperT));
+  }
+
+  const fork = points[points.length - 1].clone();
+  return { points, radii, fork, topRadius: radii[radii.length - 1] };
+}
+
+function buildConiferSkeleton(params, rng, noise) {
+  // The broadleaf sliders are tuned for a 3-4 m tree. A spruce needs a taller
+  // leader, so height and cone radius scale off the same controls.
+  const height = Math.max(2.2, params.trunkHeight * 1.55);
+  // Trim the wooden leader slightly so its tip hides inside the top blades.
+  const trunk = buildConiferTrunk(params, rng.fork('trunk'), noise, height * 0.98);
+  const baseRadius = Math.max(0.55, params.crownWidth * 0.34);
+  const mid = sampleAlong(trunk.points, 0.55);
+  const crown = {
+    center: new THREE.Vector3(mid.x, height * 0.55, mid.z),
+    clusters: [],
+    totalLobeArea: 0,
+    halfW: baseRadius,
+    halfH: height * 0.48,
+    crownBottom: height * 0.12,
+    crownTop: height,
+    crownHeight: height * 0.9,
+    scallop: params.scallop,
+    nominalBottom: height * 0.12,
+    nominalTop: height,
+    cone: { baseRadius, height, baseY: 0 },
+  };
+
+  const branches = [];
+  const tips = [];
+  const tiers = [];
+  const whorlRng = rng.fork('whorls');
+  const levels = clamp(Math.round(params.branchLevels), 2, 5);
+  // Branch depth doubles as whorl density here: 8 whorls at depth 2, 18 at 5.
+  const whorls = clamp(Math.round(THREE.MathUtils.lerp(8, 18, (levels - 2) / 3)), 8, 18);
+  const perWhorl = clamp(Math.round(params.limbs), 2, 5);
+  const startT = 0.34;
+  const endT = 0.97;
+  const phase = whorlRng.range(0, TAU);
+  // `gnarl` doubles as the irregularity dial for conifers: it nudges whorl
+  // spacing, tier reach, branch length, and the occasional missing bough, so
+  // the tree stops reading as a perfect stacked cone.
+  const irregularity = clamp(params.gnarl ?? 0.4, 0, 1);
+
+  for (let w = 0; w < whorls; w++) {
+    const evenT = startT + (endT - startT) * (w / Math.max(1, whorls - 1));
+    const t = clamp(
+      evenT + whorlRng.range(-0.022, 0.022) * (0.6 + irregularity * 1.4),
+      startT,
+      endT,
+    );
+    const radialScale = 1 + whorlRng.range(-0.14, 0.14) * (0.5 + irregularity);
+    const coneRadius = baseRadius * Math.pow(1 - t, 1.02) * radialScale;
+    if (coneRadius < 0.12) continue;
+    // The foliage builder wraps leaf rings around these tiers, so record the
+    // axis and radius for each whorl instead of making it re-derive them.
+    tiers.push({ t, radius: coneRadius, center: sampleAlong(trunk.points, t) });
+    const count = perWhorl + (whorlRng.chance(0.3) ? 1 : 0);
+
+    for (let i = 0; i < count; i++) {
+      // A few boughs per tree never grow, leaving the silhouette uneven.
+      if (i > 0 && whorlRng.chance(0.03 + irregularity * 0.07)) continue;
+      // Golden-angle offset between whorls keeps successive rings from lining
+      // up, which is what makes a procedural conifer look machine-made.
+      const azimuth = phase + w * 2.399963 + (i / count) * TAU + whorlRng.range(-0.14, 0.14);
+      const length = coneRadius * (0.58 + params.spread * 0.1) * whorlRng.range(0.86, 1.12);
+      const start = sampleAlong(trunk.points, t);
+      const outward = new THREE.Vector3(Math.cos(azimuth), 0, Math.sin(azimuth));
+      start.x += outward.x * 0.02;
+      start.z += outward.z * 0.02;
+
+      const drop =
+        0.08 +
+        params.droop * 0.4 -
+        params.upBias * 0.22 +
+        whorlRng.range(-0.16, 0.16) * (0.4 + irregularity);
+      let heading = new THREE.Vector3(outward.x, -drop, outward.z).normalize();
+      const startRadius = Math.max(
+        0.025,
+        radiusAt(trunk.radii, t) * (0.2 + 0.12 * (1 - t)) * whorlRng.range(0.9, 1.12),
+      );
+      const points = [start.clone()];
+      const radii = [startRadius];
+      const segments = 3;
+      let point = start.clone();
+
+      for (let s = 1; s <= segments; s++) {
+        const local = s / segments;
+        heading.y -= params.droop * 0.05 * local;
+        heading.x += noise.fbm(point.x * 0.8 + w * 0.7, point.y * 0.6, point.z * 0.8, 2) * params.gnarl * 0.05;
+        heading.z += noise.fbm(point.x * 0.7, point.y * 0.6 + 4.2, point.z * 0.7, 2) * params.gnarl * 0.05;
+        heading.normalize();
+        point = point.clone().addScaledVector(heading, length / segments);
+        points.push(point.clone());
+        radii.push(Math.max(0.012, startRadius * (1 - local * 0.55)));
+      }
+
+      branches.push({ points, radii, depth: 1 });
+      tips.push({ position: points[points.length - 1].clone(), direction: heading.clone() });
+    }
+  }
+
+  return {
+    trunk,
+    branches,
+    tips,
+    tiers,
+    crown,
+    species: 'conifer',
+    forkSleeve: false,
+    needles: true,
+    height,
+  };
+}
+
 export function buildSkeleton(params, rng, noise) {
+  if (params.species === 'conifer') return buildConiferSkeleton(params, rng, noise);
+  return buildBroadleafSkeleton(params, rng, noise);
+}
+
+function buildBroadleafSkeleton(params, rng, noise) {
   const crown = buildCrown(params, rng.fork('crown'), noise);
   const trunk = buildTrunk(params, rng.fork('trunk'), noise);
 
@@ -472,5 +629,5 @@ export function buildSkeleton(params, rng, noise) {
     });
   }
 
-  return { trunk, branches, tips, crown };
+  return { trunk, branches, tips, crown, species: 'broadleaf', forkSleeve: true, needles: false };
 }

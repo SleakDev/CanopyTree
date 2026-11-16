@@ -827,6 +827,71 @@ function createForkSleeve(skeleton, noise) {
   return geometry;
 }
 
+/**
+ * Wind weight baked per vertex: roots stay pinned while the fork and the twigs
+ * carry the motion. The field is continuous in object space, so merged tubes,
+ * the fork sleeve, and voxel remeshes all sway as one skin instead of tearing
+ * at the joins.
+ */
+function applyBarkBend(geometry) {
+  const position = geometry.getAttribute('position');
+  geometry.computeBoundingBox();
+  const top = Math.max(0.5, geometry.boundingBox.max.y);
+  const bends = new Float32Array(position.count);
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i);
+    const radial = Math.hypot(position.getX(i), position.getZ(i));
+    const height = Math.pow(clamp((y - 0.05) / (top * 0.92), 0, 1), 2.2);
+    const reach = 0.85 + 0.15 * clamp(radial / (top * 0.32), 0, 1);
+    bends[i] = height * reach;
+  }
+  geometry.setAttribute('bend', new THREE.BufferAttribute(bends, 1));
+  return top;
+}
+
+/**
+ * Long, slow harmonics only. Wood is heavy, so unlike the leaves it gets no
+ * high-frequency shimmer -- just a deep cantilever sway and a gust pulse.
+ */
+function createBarkWind(params, height) {
+  return {
+    uTime: { value: 0 },
+    uWind: { value: params.wind },
+    uGust: { value: 0 },
+    uSwayScale: { value: height * 0.0085 },
+  };
+}
+
+function applyBarkWind(material, wind) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = wind.uTime;
+    shader.uniforms.uWind = wind.uWind;
+    shader.uniforms.uGust = wind.uGust;
+    shader.uniforms.uSwayScale = wind.uSwayScale;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute float bend;
+        uniform float uTime;
+        uniform float uWind;
+        uniform float uGust;
+        uniform float uSwayScale;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float woodPhase = position.x * 0.45 + position.z * 0.38;
+        float woodSway = sin(uTime * 0.62 + woodPhase) * 0.72 + sin(uTime * 1.05 + woodPhase * 1.9) * 0.28;
+        woodSway *= uWind * uSwayScale;
+        woodSway += sin(uTime * 1.9 + woodPhase) * uGust * uSwayScale * 0.45;
+        transformed.x += woodSway * bend;
+        transformed.z += cos(uTime * 0.48 + woodPhase * 1.2) * uWind * uSwayScale * 0.58 * bend;`,
+      );
+  };
+  material.customProgramCacheKey = () => 'tree-bark-wind-v2';
+}
+
 export async function createBarkMesh(params, skeleton, seed) {
   const rng = new Rng(`${seed}:bark`);
   const noise = createNoise(`${seed}:bark-noise`);
@@ -847,8 +912,10 @@ export async function createBarkMesh(params, skeleton, seed) {
   const rootSleeve = createRootSleeve(params, skeleton, noise, phase, rng);
   if (rootSleeve) coreParts.push(rootSleeve);
 
-  // One blended skin over the primary fork hides the tube intersections.
-  const sleeve = createForkSleeve(skeleton, noise);
+  // One blended skin over the primary fork hides the tube intersections. A
+  // conifer has no single crotch -- its whorls join the leader at many heights
+  // -- so the sleeve is skipped there.
+  const sleeve = skeleton.forkSleeve === false ? null : createForkSleeve(skeleton, noise);
   if (sleeve) coreParts.push(sleeve);
 
   let coreGeometry = mergeGeometries(coreParts, false);
@@ -903,6 +970,10 @@ export async function createBarkMesh(params, skeleton, seed) {
     THREE.SRGBColorSpace,
   );
 
+  // The bend field goes on the final geometry, after clipping, merging, and the
+  // optional voxel remesh, so every wood surface uses the same weight curve.
+  const barkHeight = applyBarkBend(finalGeometry);
+
   const material = new THREE.MeshStandardMaterial({
     color: barkColor,
     map,
@@ -912,11 +983,13 @@ export async function createBarkMesh(params, skeleton, seed) {
     metalness: 0,
     vertexColors: true,
   });
+  const wind = createBarkWind(params, barkHeight);
+  applyBarkWind(material, wind);
 
   const mesh = new THREE.Mesh(finalGeometry, material);
   mesh.name = 'bark';
   mesh.castShadow = false;
   mesh.receiveShadow = false;
 
-  return { mesh, material, map, bumpMap, voxelMesh };
+  return { mesh, material, map, bumpMap, voxelMesh, wind };
 }

@@ -16,6 +16,7 @@ import {
   getPreset,
   loadCustomPresets,
   parsePresetFile,
+  presetsForSpecies,
   saveCustomPresets,
   serializePresets,
 } from './state.js';
@@ -100,6 +101,7 @@ const ui = createUI({
   onSeedChange: handleSeedChange,
   onRegenerate: regenerate,
   onPresetSelect: (id) => applyPreset(id),
+  onSpeciesSelect: applySpecies,
   onSurprise: surprise,
   onReset: resetToBase,
   onShare: async () => buildShareUrl(state.params, state.presetId),
@@ -123,8 +125,20 @@ function stageBottomInset() {
   return Math.max(0, window.innerHeight - rect.top);
 }
 
+/** Height of the top bar; live framing keeps the crown clear of it. */
+function stageTopInset() {
+  const bar = document.getElementById('topbar');
+  if (!bar) return 0;
+  return Math.max(0, bar.getBoundingClientRect().height + 10);
+}
+
 ui.registerFrameHandler(() => {
-  if (currentTree) viewer.frame(currentTree.bounds, { bottomInset: stageBottomInset() });
+  if (currentTree) {
+    viewer.frame(currentTree.bounds, {
+      bottomInset: stageBottomInset(),
+      topInset: stageTopInset(),
+    });
+  }
 });
 ui.setCustomPresets(customPresets);
 ui.syncParams(state.params, state.presetId);
@@ -151,7 +165,7 @@ if (import.meta.env.DEV) {
     export: exportCurrent,
     render: () => viewer.renderOnce(),
     frame: () => {
-      if (currentTree) viewer.frame(currentTree.bounds, { bottomInset: stageBottomInset() });
+      if (currentTree) viewer.frame(currentTree.bounds, { bottomInset: stageBottomInset(), topInset: stageTopInset() });
     },
     look: (position, target = [0, 3, 0]) => {
       viewer.camera.position.set(...position);
@@ -215,7 +229,9 @@ async function performRebuild() {
     applyView(nextTree);
     applyGroundProps();
 
-    if (frameTree) viewer.frame(nextTree.bounds, { bottomInset: stageBottomInset() });
+    if (frameTree) {
+      viewer.frame(nextTree.bounds, { bottomInset: stageBottomInset(), topInset: stageTopInset() });
+    }
     applySun();
     viewer.renderOnce();
 
@@ -536,7 +552,10 @@ async function exportCurrent(format, options = {}) {
   }
   if (!currentTree) throw new Error('The tree is still growing');
   const { exportTreeGLB } = await import('./export.js');
-  return exportTreeGLB(currentTree);
+  return exportTreeGLB(currentTree, {
+    wind: state.params.wind,
+    animated: Boolean(options.animated),
+  });
 }
 
 function applyPreset(id) {
@@ -560,10 +579,14 @@ function applyPreset(id) {
   scheduleRebuild({ frame: true, gust: true, delay: 0 });
 }
 
+function applySpecies(species) {
+  const preset = presetsForSpecies(species)[0];
+  if (preset) applyPreset(preset.id);
+}
+
 function resetToBase() {
   applyPreset(state.basePresetId ?? 'reference');
 }
-
 /* --------------------------------------------------------- custom presets */
 
 function uniqueCustomName(name) {
@@ -696,7 +719,11 @@ function deleteCustomPreset(id) {
 }
 
 function surprise() {
-  const candidates = PRESETS;
+  // Surprise stays inside the active species: a conifer slot should never roll
+  // a broadleaf tree, and vice versa.
+  const species = state.params.species ?? 'broadleaf';
+  const pool = PRESETS.filter((preset) => preset.species === species);
+  const candidates = pool.length ? pool : PRESETS;
   const preset = candidates[Math.floor(Math.random() * candidates.length)];
   const params = {
     ...preset.params,

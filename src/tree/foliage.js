@@ -110,6 +110,150 @@ function createLeafTexture() {
   return texture;
 }
 
+function samplePoints(points, t) {
+  if (points.length === 1) return points[0].clone();
+  const scaled = clamp(t, 0, 1) * (points.length - 1);
+  const index = Math.min(points.length - 2, Math.floor(scaled));
+  const local = scaled - index;
+  return points[index].clone().lerp(points[index + 1], local);
+}
+
+/**
+ * Conifers wrap their foliage around the trunk. Each whorl gets three concentric
+ * rings of leaf anchors -- an inner filler ring, a middle mass, and an outer skirt
+ * that hangs slightly lower. Anchors carry the cone's surface normal, so every fan
+ * lies against the tier and the blades read as one continuous wrapped bough rather
+ * than tufts on radial spokes. A short apex stack keeps the leader leafy.
+ */
+function collectConiferAnchors(anchors, params, skeleton, crown, rng) {
+  const density = clamp(params.leafDensity, 0.35, 1.8);
+  const baseLeafCount = clamp(Math.round(params.rosetteLeaves * 1.1), 5, 14);
+  const span = Math.max(0.001, crown.crownTop - crown.crownBottom);
+  const tiers = skeleton.tiers ?? [];
+  const rings = [
+    // Inner fill, middle mass, and an outer skirt that hangs lower than the
+    // tier above, so each whorl reads as a stepped bough instead of one cone.
+    { radius: 0.5, drop: 0.02, size: 0.84, bias: -0.12 },
+    { radius: 0.85, drop: 0.09, size: 0.94, bias: -0.02 },
+    { radius: 1.03, drop: 0.22, size: 1.0, bias: 0.0 },
+  ];
+  const spacing = 0.12 / density;
+  const irregularity = clamp(params.gnarl ?? 0.4, 0, 1);
+
+  for (let w = 0; w < tiers.length; w++) {
+    const tier = tiers[w];
+    const exposure = clamp((tier.center.y - crown.crownBottom) / span, 0, 1);
+    // Each tier gets its own lobed, slightly tilted ring so no two whorls share
+    // exactly the same outline.
+    const lobeDepth = rng.range(-0.1, 0.1) * (0.5 + irregularity);
+    const lobePhase = rng.range(0, TAU);
+    const tilt = tier.radius * rng.range(0.015, 0.055) * (0.4 + irregularity);
+    const densityScale = rng.range(0.85, 1.15);
+
+    for (let r = 0; r < rings.length; r++) {
+      const ring = rings[r];
+      const radius = Math.max(0.12, tier.radius * ring.radius * rng.range(0.94, 1.04));
+      const ringY = tier.center.y - ring.drop * tier.radius;
+      // Anchor count follows the ring length, so a wide lower tier gets more
+      // leaves instead of stretching the same fan around a longer circle.
+      const count = clamp(Math.round(((TAU * radius) / spacing) * densityScale), 6, 40);
+      const phase = rng.range(0, TAU) + r * 0.83 + w * 0.37;
+
+      for (let k = 0; k < count; k++) {
+        // A few gaps keep the tier edge from reading as a perfect circle.
+        if (rng.chance(0.025 + irregularity * 0.035)) continue;
+        const azimuth = phase + (k / count) * TAU + rng.range(-0.05, 0.05);
+        const dx = Math.cos(azimuth);
+        const dz = Math.sin(azimuth);
+        const lobe =
+          1 +
+          lobeDepth * Math.cos(azimuth * 2 + lobePhase) +
+          lobeDepth * 0.45 * Math.cos(azimuth * 3 - lobePhase * 1.7);
+        const radial = radius * lobe * rng.range(0.96, 1.04);
+        const y = ringY + Math.cos(azimuth - lobePhase) * tilt + rng.range(-0.045, 0.045);
+
+        anchors.push({
+          position: new THREE.Vector3(
+            tier.center.x + dx * radial,
+            y,
+            tier.center.z + dz * radial,
+          ),
+          // Cone surface normal: outward with a slight upward tilt. The blade
+          // fan then lies in the tier's tangent plane, shingled over its
+          // neighbours.
+          normal: new THREE.Vector3(dx, 0.26 + (1 - ring.radius) * 0.2, dz).normalize(),
+          // Blades leave the tier mostly outward; the sculpted arc in the mesh
+          // supplies the downward curl, just as in the reference.
+          flow: new THREE.Vector3(dx, -0.24 - ring.radius * 0.12, dz).normalize(),
+          size: ring.size * rng.range(0.88, 1.12),
+          leafCount: clamp(baseLeafCount + rng.int(-2, 2), 4, 14),
+          kind: 'needle',
+          exposureOffset: ring.bias + exposure * 0.12,
+          hueShift: rng.range(-4, 4),
+        });
+      }
+    }
+  }
+
+  // Wrap the leader as well: shrinking rings along the trunk curve plus a small
+  // cap, so the spire tapers into leaves instead of a bare trunk spike.
+  const coneBase = skeleton.crown.cone?.baseRadius ?? crown.halfW;
+  for (let i = 0; i < 6; i++) {
+    const t = 0.92 + i * 0.014;
+    const center = samplePoints(skeleton.trunk.points, t);
+    const coneRadius = Math.max(0.07, coneBase * Math.pow(1 - t, 1.02));
+    const radius = Math.max(0.07, coneRadius * 0.95);
+    const count = clamp(Math.round((TAU * radius) / 0.055), 5, 16);
+    const phase = rng.range(0, TAU) + i * 0.9;
+    for (let k = 0; k < count; k++) {
+      const azimuth = phase + (k / count) * TAU;
+      const dx = Math.cos(azimuth);
+      const dz = Math.sin(azimuth);
+      anchors.push({
+        position: new THREE.Vector3(center.x + dx * radius, center.y, center.z + dz * radius),
+        normal: new THREE.Vector3(dx, 0.4, dz).normalize(),
+        flow: new THREE.Vector3(dx, -0.35, dz).normalize(),
+        size: Math.max(0.36, 0.6 - i * 0.04) * rng.range(0.92, 1.08),
+        leafCount: clamp(baseLeafCount - i, 3, 12),
+        kind: 'needle',
+        exposureOffset: 0.18,
+        hueShift: rng.range(-3, 3),
+      });
+    }
+  }
+}
+
+/** A dark inner cone fills the gaps between whorls without reading as a wall. */
+function createConiferCore(skeleton, seed, params) {
+  const texture = createCanopyTexture(seed, params);
+  const material = new THREE.MeshStandardMaterial({
+    map: texture,
+    roughness: 1,
+    metalness: 0,
+    side: THREE.DoubleSide,
+  });
+
+  // Start just under the lowest foliage tier and stay wide enough that a sight
+  // line through a tier gap lands on shaded needles, never on the background.
+  const startT = 0.3;
+  const basePoint = samplePoints(skeleton.trunk.points, startT);
+  // Stop the dark core short of the tip; the apex blades close the last stretch.
+  const apex = samplePoints(skeleton.trunk.points, 0.965);
+  const axis = apex.clone().sub(basePoint);
+  const length = Math.max(0.5, axis.length());
+  const coneBase = skeleton.crown.cone?.baseRadius ?? skeleton.crown.halfW;
+  const baseRadius = Math.max(0.25, coneBase * (1 - startT) * 0.6);
+  const geometry = new THREE.CylinderGeometry(0.05, baseRadius, length, 16, 4, true);
+
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'crown-core';
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.position.copy(basePoint).addScaledVector(axis, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize());
+  return { mesh, material, texture };
+}
+
 /** A curved card whose UVs map the painted leaf texture. */
 function createLeafGeometry(rows, curl = 0.3, fold = 0) {
   const amount = clamp(curl, 0, 1);
@@ -178,6 +322,96 @@ function createLeafGeometry(rows, curl = 0.3, fold = 0) {
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
+}
+
+/**
+ * A sculpted conifer blade rather than a flat card. The reference leaves are
+ * thick, V-folded straps that leave the tier almost flat and curl down toward a
+ * sharp tip, so the silhouette comes from real geometry and the fold catches
+ * light on two planes. Length runs along +Y; the fold and droop live in Z.
+ */
+function createConiferBlade(rows = 9, curl = 0.9, fold = 0.024) {
+  const length = 0.66;
+  const maxHalfWidth = 0.1;
+  const sections = Math.max(6, rows);
+  const columns = 5;
+  const positions = [];
+  const uvs = [];
+  const colors = [];
+  const indices = [];
+  const curlAmount = clamp(curl, 0, 1.6);
+
+  for (let i = 0; i <= sections; i++) {
+    const t = i / sections;
+    // Narrow at the stem, broadest a third of the way out, pointed at the tip.
+    const profile = Math.max(0.02, Math.sin(Math.PI * (0.14 + 0.86 * t)));
+    const halfWidth = maxHalfWidth * Math.pow(profile, 0.85) * (1 - 0.12 * t);
+    // The arc grows toward the tip, so the base lies along the tier and only the
+    // outer half hangs.
+    const droop = curlAmount * 0.26 * Math.pow(t, 2.1);
+
+    for (let j = 0; j < columns; j++) {
+      const u = (j / (columns - 1)) * 2 - 1;
+      const edge = Math.abs(u);
+      // Raised centre ridge with edges dropping away: a shallow V, not a cup.
+      const ridge = (1 - edge) * fold - edge * fold * 0.45;
+      positions.push(u * halfWidth, t * length, ridge - droop);
+      uvs.push((u + 1) * 0.5, t);
+      // Bake a soft lengthwise light: bright tip, slightly darker stem and edges.
+      const shade = clamp(0.86 + t * 0.17 - edge * 0.07, 0.6, 1.06);
+      colors.push(shade, shade, shade);
+    }
+  }
+
+  for (let i = 0; i < sections; i++) {
+    for (let j = 0; j < columns - 1; j++) {
+      const a = i * columns + j;
+      const b = a + 1;
+      const c = a + columns;
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/**
+ * Opaque shading for the sculpted conifer blade. The silhouette is geometry, so
+ * this only needs a soft lengthwise gradient and a faint centre highlight.
+ */
+function createConiferBladeTexture() {
+  const width = 64;
+  const height = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+
+  const shade = ctx.createLinearGradient(0, height, 0, 0);
+  shade.addColorStop(0, 'rgba(214,222,198,1)');
+  shade.addColorStop(0.55, 'rgba(240,246,226,1)');
+  shade.addColorStop(1, 'rgba(253,255,242,1)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, width, height);
+
+  const highlight = ctx.createLinearGradient(0, 0, width, 0);
+  highlight.addColorStop(0, 'rgba(255,255,255,0)');
+  highlight.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+  highlight.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = highlight;
+  ctx.fillRect(0, 0, width, height);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
 }
 
 function makeBasis(normal) {
@@ -287,10 +521,14 @@ export function createFoliage(params, skeleton, seed) {
   };
 
   const anchors = [];
+  const fork = skeleton.trunk.fork;
+
+  if (skeleton.needles) {
+    collectConiferAnchors(anchors, params, skeleton, crown, rng);
+  } else {
   const rayDirection = new THREE.Vector3();
   const point = new THREE.Vector3();
   const normal = new THREE.Vector3();
-  const fork = skeleton.trunk.fork;
 
   // Rosettes are placed on individual lobes, then culled where that lobe is
   // buried inside a neighbour. Sampling the union instead paints a continuous
@@ -398,6 +636,7 @@ export function createFoliage(params, skeleton, seed) {
       });
     }
   }
+  }
 
   let totalLeaves = 0;
   for (const anchor of anchors) totalLeaves += anchor.leafCount;
@@ -405,7 +644,7 @@ export function createFoliage(params, skeleton, seed) {
   // A second, sparser layer of rosettes sits at the outer branch tips. Real
   // trees put their youngest, brightest leaves there, and these stars give the
   // canopy its characteristic sprigged silhouette.
-  const tips = skeleton.tips ?? [];
+  const tips = skeleton.needles ? [] : skeleton.tips ?? [];
   for (const tip of tips) {
     const outward = tip.position.clone().sub(crown.center);
     const distance = outward.length();
@@ -444,16 +683,23 @@ export function createFoliage(params, skeleton, seed) {
     variantCounts[variant] += 1;
   }
 
-  const leafTexture = createLeafTexture();
+  const leafTexture = skeleton.needles ? createConiferBladeTexture() : createLeafTexture();
   const uniforms = [];
   const material = createFollicleMaterial(params, uniforms, leafTexture);
 
   // Curl and fold live in the blade geometry, so leaves are grouped into four
   // shape variants: neither, curl only, fold only, and both. Leaves are dealt
-  // into the variants by the coverage hashes above.
+  // into the variants by the coverage hashes above. Conifers use the sculpted
+  // strap blade instead of the flat card, with a slightly different arc per
+  // variant so the canopy does not look stamped.
   const leafGeometries = [0, 1, 2, 3].map((variant) => {
-    const curl = (variant & 1) !== 0 ? params.leafCurl : 0;
-    const fold = (variant & 2) !== 0 ? params.leafFold : 0;
+    const curlBit = (variant & 1) !== 0;
+    const foldBit = (variant & 2) !== 0;
+    if (skeleton.needles) {
+      return createConiferBlade(quality.leafRows + 2, curlBit ? 1.05 : 0.85, foldBit ? 0.032 : 0.02);
+    }
+    const curl = curlBit ? params.leafCurl : 0;
+    const fold = foldBit ? params.leafFold : 0;
     return createLeafGeometry(quality.leafRows, curl, fold);
   });
   const meshes = [];
@@ -514,7 +760,9 @@ export function createFoliage(params, skeleton, seed) {
     for (let k = 0; k < anchor.leafCount; k++) {
       const aligned = covers(index, SALT.alignment, coverage.alignment);
       const { n, t, b } = aligned ? shellBasis : ownBasis;
-      const chaos = aligned ? alignedChaos : 1;
+      // Conifer blades keep a tighter fan than broadleaf rosettes so the tier
+      // reads as one wrapped surface instead of a spiky starburst.
+      const chaos = aligned ? alignedChaos : anchor.kind === 'needle' ? 0.7 : 1;
       const droop = covers(index, SALT.droop, coverage.droop) ? params.leafDroop : 0;
       const gravityHere = covers(index, SALT.gravity, coverage.gravity) ? gravity : 0;
       const variant =
@@ -529,13 +777,24 @@ export function createFoliage(params, skeleton, seed) {
         .addScaledVector(b, Math.sin(azimuth));
 
       // The star lies against the surface but lifts its tips away, so leaves
-      // read as a rosette from the side instead of a painted-on decal.
-      direction
-        .copy(tangential)
-        .multiplyScalar(1 + (rng.range(0.82, 1.03) - 1) * chaos)
-        .addScaledVector(n, 0.16 + rng.range(0, 0.3) * chaos)
-        .normalize();
-      direction.y -= droop * (0.4 + rng.range(-0.22, 0.22) * chaos) * 0.64;
+      // read as a rosette from the side instead of a painted-on decal. Conifer
+      // blades skip the star: they follow the anchor's downward flow, with only
+      // a small sideways fan, so each tier cascades like the reference.
+      if (anchor.flow) {
+        direction
+          .copy(anchor.flow)
+          .applyAxisAngle(n, rng.range(-0.42, 0.42) * chaos)
+          .normalize();
+      } else {
+        const lift = 0.16;
+        const liftSpread = 0.3;
+        direction
+          .copy(tangential)
+          .multiplyScalar(1 + (rng.range(0.82, 1.03) - 1) * chaos)
+          .addScaledVector(n, lift + rng.range(0, liftSpread) * chaos)
+          .normalize();
+      }
+      direction.y -= droop * (anchor.flow ? 0.18 : 0.4 + rng.range(-0.22, 0.22) * chaos) * 0.64;
       direction.normalize();
 
       // Gravity blends the blade's length axis toward hanging straight down.
@@ -551,8 +810,10 @@ export function createFoliage(params, skeleton, seed) {
       if (face.lengthSq() < 1e-5) face.copy(b);
       face.normalize();
       // A little roll keeps the rosette from looking stamped on, while still
-      // presenting each blade's broad face outward.
-      face.applyAxisAngle(direction, rng.range(-0.45, 0.45) * chaos);
+      // presenting each blade's broad face outward. Conifer blades stay much
+      // flatter so they lie against the tier as one wrapped surface.
+      const roll = (anchor.kind === 'needle' ? 0.12 : 0.45) * chaos;
+      face.applyAxisAngle(direction, rng.range(-roll, roll));
 
       xAxis.crossVectors(direction, face).normalize();
       zAxis.crossVectors(xAxis, direction).normalize();
@@ -591,7 +852,10 @@ export function createFoliage(params, skeleton, seed) {
 
       const hue = leafHue(params, exposure, anchor.hueShift + rng.range(-3, 3));
       const saturation = clamp(params.leafSaturation * (0.76 + exposure * 0.18) * rng.range(0.96, 1.04), 0.25, 1.15);
-      const lightness = clamp(0.13 + Math.pow(exposure, 1.12) * 0.45 + rng.range(-0.015, 0.02), 0.12, 0.56);
+      // Conifer blades sit tight, so a near-black floor turns the boughs into
+      // dark spikes. Lift their minimum lightness slightly.
+      const lightnessFloor = anchor.kind === 'needle' ? 0.15 : 0.13;
+      const lightness = clamp(lightnessFloor + Math.pow(exposure, 1.12) * 0.42 + rng.range(-0.015, 0.02), 0.12, 0.52);
       color.setHSL((((hue % 360) + 360) % 360) / 360, saturation, lightness, THREE.SRGBColorSpace);
       target.setColorAt(instance, color);
 
@@ -618,7 +882,9 @@ export function createFoliage(params, skeleton, seed) {
     leafVertices += vertexCount * variantMesh.count;
   }
 
-  const core = createCrownCore(crown, seed, fork, params);
+  const core = skeleton.needles
+    ? createConiferCore(skeleton, seed, params)
+    : createCrownCore(crown, seed, fork, params);
 
   return {
     mesh: leafGroup,

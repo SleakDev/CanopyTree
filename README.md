@@ -17,17 +17,24 @@ and the preset rail along the bottom.*
 - **Seeded & deterministic** — the same seed + parameters always produce the same tree.
 - **Live controls** — trunk, limbs, crown, leaves, and scene sliders rebuild the tree
   in place (typically 60–160 ms).
-- **Eight presets** — Reference Oak, Silver Spruce, Lush Broadleaf, Young Sapling,
-  Windblown, Bonsai, Autumn, and Cherry Blossom, each with its own seed and palette.
-  Preset cards use pre-rendered thumbnails, so the first load only grows the tree on
-  stage.
+- **Two tree families** — Broadleaf and Conifer, each with its own skeleton and
+  foliage: a forking trunk under rounded leaf masses, or a straight leader hung with
+  whorls of needle sprays. Species chips above the Looks rail switch families, and the
+  rail filters to that family's looks.
+- **Thirteen presets** — eight broadleaf looks (Reference Oak, Silver Maple, Lush
+  Broadleaf, Young Sapling, Windblown, Bonsai, Autumn, Cherry Blossom) and five
+  conifers (Silver Spruce, Blue Fir, Alpine Fir, Golden Spruce, Cedar Spire), each with
+  its own seed and palette. Preset cards use pre-rendered thumbnails, so the first load
+  only grows the tree on stage.
 - **Instanced foliage** — thousands of individually curved, textured leaf cards arranged
   in rosettes, with per-leaf color variation, a wind shader, and quality-based LOD.
+  The same wind drives a slow cantilever sway across the trunk and limbs, so the wood
+  moves with the canopy instead of standing still under it.
 - **Studio scene** — warm-gray gradient backdrop, three-point lighting, soft baked
   contact shadows, orbit/pan/zoom controls, optional turntable, and auto-framing.
 - **Exports** — PNG at fixed standard sizes (Square 1K/2K/4K, 16:9 1080p/1440p/4K,
   or Match view), with an optional transparent background, plus binary glTF (`.glb`)
-  with baked leaf instances.
+  with baked leaf instances and an optional skinned wind loop.
 - **Share links** — the full parameter state is encoded in the URL hash, so a copied
   link reproduces the exact tree. The address bar is never updated while you tune,
   and an opened share link is cleaned back to the site URL after it loads.
@@ -72,8 +79,9 @@ to `127.0.0.1:5173`.
   own, and **Leaf gravity** sags the blades toward the ground. The **coverage** sliders
   next to droop, curl, fold, alignment, and gravity choose what share of leaves
   receives each effect; the rest keep the untouched blade shape.
-- **Presets** — pick a look from the bottom rail (or keys `1`–`8`). Parameters can then
-  be tuned freely.
+- **Presets** — pick a species chip above the bottom rail, then a look (or keys
+  `1`–`9` within the active family). **Surprise me** rolls a new seed inside that same
+  species, so a conifer slot stays a conifer. Parameters can then be tuned freely.
 - **Save / import** — **Save** stores the current seed, shape, foliage, and scene as a
   named look in this browser. Saved looks sit after the built-ins, can be deleted from
   their card, and can be downloaded as JSON. **Import** reads a single preset, a list,
@@ -107,8 +115,9 @@ to `127.0.0.1:5173`.
   16:9 1920×1080 / 2560×1440 / 3840×2160, or Match view (fixed width, current viewport
   aspect). Square 2048×2048 is the default. The PNG panel's **Framing** choice keeps
   the **Current view** or uses **Center tree**, which fits the tree like the `F` key
-  and then restores your live camera. GLB exports the tree geometry and materials only
-  (no backdrop or shadow planes).
+  and then restores your live camera. Captures freeze the wind at rest, so the same
+  seed and framing always produce the same image. GLB exports the tree geometry and
+  materials only (no backdrop or shadow planes), with an optional wind animation.
 
 ### Keyboard shortcuts
 
@@ -119,7 +128,7 @@ to `127.0.0.1:5173`.
 | `F` | Frame the tree |
 | `H` | Hide / show the interface |
 | `T` | Toggle turntable |
-| `1`–`8` | Switch presets |
+| `1`–`9` | Switch presets within the active species |
 | `E` | Open export |
 | `L` | Show / hide leaves |
 | `B` | Show / hide branches |
@@ -139,16 +148,22 @@ The pipeline lives in `src/tree/` and is intentionally separated into stages:
    seed never reshuffles foliage. Value noise and FBM provide organic variation.
 
 2. **Skeleton** (`src/tree/skeleton.js`)
-   The trunk is a Catmull-Rom curve with a flared, lobed base and a forked top.
-   Recursive limbs are grown from the fork with spread, upward bias, droop, and gnarl
-   controls. Fork orientation, limb spacing, length, radius, and child count are all
-   drawn from the seed, with one limb growing as a mild leader, so every seed gives a
-   different structure on every azimuth rather than a staged front view. The crown is
-   a seeded golden-angle spiral of up to 12 ellipsoid clusters (`createCrownLayout`);
-   the `puffs` parameter selects how many. Each cluster gets satellite lobes that
-   break the silhouette into rounded clouds, and the spiral packs them evenly around
-   the trunk so the canopy stays full from front, side, and back. The skeleton also
+   `buildSkeleton` dispatches on the `species` parameter. Broadleaf builds a
+   Catmull-Rom trunk with a flared, lobed base and a forked top. Recursive limbs are
+   grown from the fork with spread, upward bias, droop, and gnarl controls. Fork
+   orientation, limb spacing, length, radius, and child count are all drawn from the
+   seed, with one limb growing as a mild leader, so every seed gives a different
+   structure on every azimuth rather than a staged front view. The crown is a seeded
+   golden-angle spiral of up to 12 ellipsoid clusters (`createCrownLayout`); the
+   `puffs` parameter selects how many. Each cluster gets satellite lobes that break
+   the silhouette into rounded clouds, and the spiral packs them evenly around the
+   trunk so the canopy stays full from front, side, and back. The skeleton also
    exports branch tips (used for bright outer rosettes) and fork-window data.
+   Conifer instead grows a single leader to about 1.7× the trunk-height slider, then
+   hangs whorls of short branches at evenly spaced heights. Whorl count comes from
+   **Branch depth** (6–14), branches per whorl from **Main limbs**, and each whorl is
+   offset by the golden angle so rings never line up. Lower whorls grow side sprays;
+   the crown is a cone envelope with no clusters and no fork sleeve.
 
 3. **Bark** (`src/tree/bark.js`)
    A hand-built 40×96 trunk mesh keeps buttress lobes locked to world-space angles.
@@ -159,7 +174,8 @@ The pipeline lives in `src/tree/` and is intentionally separated into stages:
    hides inside the tubes everywhere except the concave crotch, where the union
    bulges above the bark. There it meets the original surfaces from underneath,
    so the branch roots flow into the trunk as one continuous piece of wood
-   without a collar or an exposed seam.
+   without a collar or an exposed seam. Conifers skip that patch (their whorls
+   join the leader at many heights) but keep the root sleeve.
    Bark geometry adds carved ridges around the trunk and branches. The base is a
    second marching-cubes skin: a smooth implicit union of the lower trunk and
    several root-toe chains. It follows the same carved ridges and sits a few
@@ -205,6 +221,20 @@ The pipeline lives in `src/tree/` and is intentionally separated into stages:
    shape. Curl and fold coverage split the foliage into up to four instanced shape
    variants.
 
+   Conifers wrap their foliage around the trunk instead of following branches.
+   Every whorl becomes a tier with three concentric rings of leaf anchors: an inner
+   filler, a middle mass, and an outer skirt that hangs lower than the tier above.
+   Leaves use a **sculpted strap blade** rather than a flat card: real geometry with a
+   narrow stem, broad middle, sharp tip, V-fold across the width, and a lengthwise arc
+   that curls the tip down. Anchors carry the cone's surface normal plus an outward
+   flow, so the blades shingle over each other into cascading tiers; shrinking apex
+   rings close the leader in leaves. The lowest tier starts about a third of the way
+   up, leaving the flared trunk and the ground props visible. **Gnarl** doubles as the
+   conifer irregularity dial: it nudges whorl spacing, tier reach, branch length, leaf
+   ring shape, and the occasional missing bough, so the tree stops reading as a
+   perfectly stacked cone. A dark inner cone fills the space behind the boughs, so gaps
+   between tiers read as shaded foliage instead of see-through holes.
+
 5. **Assembly** (`src/tree/generate.js`)
    Bark, core, and instanced leaves are grouped, bounded, and measured. Every rebuild
    disposes the previous geometry, materials, and textures to avoid GPU leaks.
@@ -213,9 +243,10 @@ The pipeline lives in `src/tree/` and is intentionally separated into stages:
    ACES tone mapping, warm key/ fill/ rim lights, a hemisphere bounce, a canvas
    gradient backdrop, baked soft shadow planes, and orbit controls. Each backdrop
    style has light and dark palettes, selected by the document theme so the canvas
-   matches the chrome. `frame()` fits the tree bounds with room for the UI, and
-   `capture()` renders PNGs at an explicit output size and aspect, then restores the
-   live viewport.
+   matches the chrome. `frame()` fits the tree bounds into the band between the top bar
+   and the Looks rail, matching width and height instead of a bounding sphere so tall
+   conifers do not clip, and `capture()` renders PNGs at an explicit output size and
+   aspect, then restores the live viewport.
 
 State, preset definitions, parameter metadata, URL encoding, and the saved-preset
 library (persisted in `localStorage`, validated on import) live in `src/state.js`; the
@@ -238,10 +269,18 @@ thumbnails, and exports together.
   - `Foliage` (leaf texture with alpha, vertex colors),
   - `CanopyCore` (inner leaf texture).
 
-  A 4–5k-leaf tree is roughly 12–14 MB because every leaf card is real geometry. The
-  scene background, camera, and shadow planes are intentionally excluded. When
-  **Voxelize wood** is enabled, `TrunkAndBranches` contains the remeshed surface
-  (plus any preserved deep twigs); the diagnostic voxel-grid cubes are never exported.
+  A 4–5k-leaf tree is roughly 12–14 MB because every leaf is real geometry; dense
+  conifers carry ~10k sculpted blades and land nearer 30–35 MB. The scene background,
+  camera, and shadow planes are intentionally excluded. When **Voxelize wood** is
+  enabled, `TrunkAndBranches` contains the remeshed surface (plus any preserved deep
+  twigs); the diagnostic voxel-grid cubes are never exported.
+
+  The 3D panel also has a **Wind animation** switch, off by default. Turning it on
+  skins all three meshes to a six-joint chain up the trunk and bakes a seamless 12 s
+  loop driven by the current **Wind** strength, so the model sways in Blender, Unity,
+  or three.js. Skinning costs about 24 bytes per vertex — roughly 8 MB extra on a
+  dense tree — which is why it is opt-in. Per-leaf flutter stays studio-only; the
+  exported loop moves the canopy as a whole. At `Wind = 0` the switch is disabled.
 
 ## Project structure
 
@@ -252,28 +291,29 @@ vercel.json         immutable caching for versioned preset art
 docs/
   canopytree-screenshot.png   studio screenshot used above
 public/
-  thumbs/v1/        pre-rendered preset rail images
+  thumbs/v2/        pre-rendered preset rail images
 src/
   main.js          app bootstrap, rebuild loop, dev hook
-  state.js         defaults, presets, parameter metadata, URL state
-  ui.js            panel, sliders, tabs, presets, modals, shortcuts
-  scene.js         renderer, lighting, backdrop, camera, capture
+  state.js         defaults, species, presets, parameter metadata, URL state
+  ui.js            panel, sliders, tabs, species chips, presets, modals, shortcuts
+  scene.js         renderer, lighting, backdrop, camera, capture, framing
   ground.js        optional grass tufts and stones for scale
-  export.js        GLB baking and export
+  export.js        GLB baking, wind rig, export
   styles.css       design system and responsive layout
   rng.js           hash + mulberry32 + seed tools
   noise.js         value noise / FBM
   tree/
-    skeleton.js    trunk, limbs, crown layout, fork data
-    bark.js        bark geometry, texture, material
+    skeleton.js    species dispatch, trunk/limb/whorl/crown layout
+    bark.js        bark geometry, texture, material, wood wind
     voxelize.js    optional voxel remesh + diagnostic voxel shell
-    foliage.js     leaf texture/geometry, rosettes, colors, wind, core
+    foliage.js     leaf/needle textures, anchors, colors, wind, core
     generate.js    tree assembly, stats, disposal
 ```
 
 ## Performance
 
-- Default preset builds in roughly 60–160 ms and renders ~4,000–6,000 leaves.
+- Default preset builds in roughly 60–160 ms and renders ~4,000–6,000 leaves; conifers
+  sit around 10,000 sculpted blades, which is why their builds land nearer 300–450 ms.
 - Foliage uses `InstancedMesh` with `frustumCulled` disabled because the instance
   bounds are large. It is one draw call normally, and up to four when curl/fold
   coverage splits the crown into shape variants.
@@ -281,7 +321,7 @@ src/
   `rebuild()`, `frame()`, `render()`, and `look(position, target)` for inspection.
 - Rebuilds are scheduled with `setTimeout` rather than `requestAnimationFrame`, so
   generation still completes when the tab is backgrounded.
-- Preset rail images are pre-rendered files in `public/thumbs/v1/` (~14 KB each), so
+- Preset rail images are pre-rendered files in `public/thumbs/v2/` (~14 KB each), so
   page load never builds extra trees or spins up a second WebGL context. `Save` still
   captures a thumbnail from the live canvas for custom looks.
 

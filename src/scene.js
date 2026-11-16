@@ -277,23 +277,29 @@ export function createViewer(container) {
     }
   }
 
-  function frame(box, { bottomInset = 0 } = {}) {
+  function frame(box, { bottomInset = 0, topInset = 0 } = {}) {
     if (!box || box.isEmpty()) return;
     viewBox.copy(box);
-    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const viewHeight = Math.max(1, container.clientHeight);
     const vFov = THREE.MathUtils.degToRad(camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-    const limiting = Math.min(vFov, hFov);
-    const distance = (sphere.radius / Math.sin(limiting / 2)) * 0.92;
-    const target = sphere.center.clone();
-    target.y -= sphere.radius * 0.06;
-    if (bottomInset > 0) {
-      // Lift the tree so its ground line and props clear the bottom rail, while
-      // keeping the crown comfortably below the top bar.
-      const viewHeight = Math.max(1, container.clientHeight);
-      const worldPerPixel = (2 * distance * Math.tan(vFov / 2)) / viewHeight;
-      target.y -= bottomInset * worldPerPixel * 0.2;
-    }
+
+    // Fit the box into the band left over after the top bar and bottom rail.
+    // A bounding sphere fits a round broadleaf but clips a tall conifer at the
+    // top while leaving the frame half empty, so match width and height instead.
+    const available = Math.max(viewHeight * 0.4, viewHeight - bottomInset - topInset);
+    const heightScale = viewHeight / available;
+    const fitHeight = (size.y * 0.5 * 1.06 * heightScale) / Math.tan(vFov / 2);
+    const fitWidth = (Math.max(size.x, size.z) * 0.5 * 1.1) / Math.tan(hFov / 2);
+    const distance = Math.max(fitHeight, fitWidth);
+
+    const worldPerPixel = (2 * distance * Math.tan(vFov / 2)) / viewHeight;
+    const target = center.clone();
+    // Shift the composition so the trunk sits in the middle of the free band,
+    // not the middle of the window.
+    target.y += ((topInset - bottomInset) / 2) * worldPerPixel;
 
     controls.target.copy(target);
     const direction = new THREE.Vector3(0.05, 0.025, 1).normalize();
@@ -372,6 +378,20 @@ export function createViewer(container) {
     renderer.getSize(oldSize);
     const oldRatio = renderer.getPixelRatio();
 
+    // Captures must not catch the wind mid-sway, or two exports of the same
+    // seed differ. Zero time and strength, then restore the live pose.
+    const frozenWind = windUniforms.map((uniforms) => ({
+      uniforms,
+      time: uniforms.uTime.value,
+      wind: uniforms.uWind.value,
+      gust: uniforms.uGust.value,
+    }));
+    for (const record of frozenWind) {
+      record.uniforms.uTime.value = 0;
+      record.uniforms.uWind.value = 0;
+      record.uniforms.uGust.value = 0;
+    }
+
     renderer.setPixelRatio(1);
     renderer.setSize(outputWidth, outputHeight, false);
     camera.aspect = outputAspect;
@@ -388,6 +408,11 @@ export function createViewer(container) {
     renderer.render(scene, camera);
     const dataUrl = renderer.domElement.toDataURL('image/png');
 
+    for (const record of frozenWind) {
+      record.uniforms.uTime.value = record.time;
+      record.uniforms.uWind.value = record.wind;
+      record.uniforms.uGust.value = record.gust;
+    }
     scene.background = oldBackground;
     shadowGroup.visible = shadowVisible;
     floor.visible = floorVisible;

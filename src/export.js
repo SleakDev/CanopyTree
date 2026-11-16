@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
+const TAU = Math.PI * 2;
+const WIND_BONES = 6;
+const WIND_LOOP_SECONDS = 12;
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
 /**
  * Convert thousands of leaf instances from every shape variant into one static
  * geometry so the GLB opens correctly in Blender, Unity, and other glTF viewers.
@@ -103,8 +111,101 @@ function bakeLeafMeshes(meshes) {
   return baked;
 }
 
-export async function exportTreeGLB(tree) {
+function barkHeight(tree) {
+  const geometry = tree.bark.mesh.geometry;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  return Math.max(1, geometry.boundingBox.max.y);
+}
+
+/**
+ * The exported wind rig is a plain bone chain up the trunk. Only the joints
+ * above the root are animated, so the base stays planted, and glTF skinning is
+ * the only compact way to carry vertex motion inside a GLB -- baking a morph
+ * target per frame for this many leaf vertices would be tens of megabytes.
+ */
+function createWindBones(height) {
+  const segment = height / WIND_BONES;
+  const bones = [];
+  let parent = null;
+  for (let i = 0; i < WIND_BONES; i++) {
+    const bone = new THREE.Bone();
+    bone.name = `WindBone_${i}`;
+    bone.position.set(0, i === 0 ? 0 : segment, 0);
+    if (parent) parent.add(bone);
+    bones.push(bone);
+    parent = bone;
+  }
+  return bones;
+}
+
+/** Two influences per vertex, blended across the nearest joints. */
+function applySkinWeights(geometry, height) {
+  const position = geometry.getAttribute('position');
+  const segment = height / WIND_BONES;
+  const count = position.count;
+  const skinIndex = new Uint16Array(count * 4);
+  const skinWeight = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    const t = clamp(position.getY(i) / segment, 0, WIND_BONES - 1);
+    const lower = Math.min(WIND_BONES - 2, Math.floor(t));
+    const blend = t - lower;
+    const offset = i * 4;
+    skinIndex[offset] = lower;
+    skinIndex[offset + 1] = lower + 1;
+    skinWeight[offset] = 1 - blend;
+    skinWeight[offset + 1] = blend;
+  }
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
+}
+
+/**
+ * Seamless loop: every harmonic completes a whole number of cycles inside the
+ * clip, so the last key matches the first and viewers can loop without a pop.
+ */
+function createWindClip(bones, wind, height) {
+  const strength = clamp(wind, 0, 1);
+  const steps = 48;
+  const times = new Array(steps + 1);
+  for (let i = 0; i <= steps; i++) times[i] = (i / steps) * WIND_LOOP_SECONDS;
+
+  const euler = new THREE.Euler();
+  const quaternion = new THREE.Quaternion();
+  const tracks = [];
+
+  for (let i = 1; i < bones.length; i++) {
+    // Higher joints bend more, so the crown moves and the trunk barely does.
+    // The amplitude follows tree height so a bonsai and a tall tree sway at the
+    // same visual scale, matching the studio shader.
+    const falloff = Math.pow(i / (bones.length - 1), 1.6);
+    const amplitude = 0.0017 * height * strength * falloff;
+    const phase = i * 1.17;
+    const values = new Float32Array((steps + 1) * 4);
+
+    for (let step = 0; step <= steps; step++) {
+      const theta = (TAU * times[step]) / WIND_LOOP_SECONDS;
+      const pitch = amplitude * (Math.sin(theta + phase) * 0.72 + Math.sin(theta * 2 + phase * 0.6) * 0.28);
+      const roll = amplitude * 0.62 * (Math.cos(theta + phase * 0.8) + Math.cos(theta * 3 + phase) * 0.22);
+      euler.set(pitch, 0, roll);
+      quaternion.setFromEuler(euler);
+      const offset = step * 4;
+      values[offset] = quaternion.x;
+      values[offset + 1] = quaternion.y;
+      values[offset + 2] = quaternion.z;
+      values[offset + 3] = quaternion.w;
+    }
+
+    tracks.push(new THREE.QuaternionKeyframeTrack(`${bones[i].name}.quaternion`, times, Array.from(values)));
+  }
+
+  return new THREE.AnimationClip('Wind', WIND_LOOP_SECONDS, tracks);
+}
+
+export async function exportTreeGLB(tree, options = {}) {
   if (!tree) throw new Error('There is no tree to export');
+
+  const wind = clamp(Number(options.wind) || 0, 0, 1);
+  const animated = Boolean(options.animated) && wind > 0;
 
   const group = new THREE.Group();
   group.name = 'CanopyTree';
@@ -124,14 +225,40 @@ export async function exportTreeGLB(tree) {
     material.needsUpdate = true;
   };
 
+  let height = 0;
+  let bones = null;
+  let skeleton = null;
+  let clip = null;
+  if (animated) {
+    height = barkHeight(tree);
+    bones = createWindBones(height);
+    group.add(bones[0]);
+    group.updateMatrixWorld(true);
+    skeleton = new THREE.Skeleton(bones);
+    clip = createWindClip(bones, wind, height);
+  }
+
+  const cloned = [];
+  const skinned = [];
+
   const barkMaterial = tree.bark.material.clone();
   barkMaterial.name = 'Bark';
   restoreAuthored(barkMaterial, authoredFor(tree.bark.material));
-  const barkMesh = new THREE.Mesh(tree.bark.mesh.geometry, barkMaterial);
+  // Always clone the wood: the studio's `bend` attribute is shader-only, and a
+  // static GLB should not carry it either. The animated path adds skin weights.
+  const barkGeometry = tree.bark.mesh.geometry.clone();
+  barkGeometry.deleteAttribute('bend');
+  cloned.push(barkGeometry);
+  if (animated) applySkinWeights(barkGeometry, height);
+  const barkMesh = animated
+    ? new THREE.SkinnedMesh(barkGeometry, barkMaterial)
+    : new THREE.Mesh(barkGeometry, barkMaterial);
   barkMesh.name = 'TrunkAndBranches';
   group.add(barkMesh);
+  if (animated) skinned.push(barkMesh);
 
   const leafGeometry = bakeLeafMeshes(tree.foliage.meshes);
+  if (animated) applySkinWeights(leafGeometry, height);
   const leafMaterial = new THREE.MeshStandardMaterial({
     name: 'Leaves',
     map: tree.foliage.texture,
@@ -141,16 +268,33 @@ export async function exportTreeGLB(tree) {
     roughness: 0.58,
     metalness: 0,
   });
-  const leafMesh = new THREE.Mesh(leafGeometry, leafMaterial);
+  const leafMesh = animated
+    ? new THREE.SkinnedMesh(leafGeometry, leafMaterial)
+    : new THREE.Mesh(leafGeometry, leafMaterial);
   leafMesh.name = 'Foliage';
   group.add(leafMesh);
+  if (animated) skinned.push(leafMesh);
 
   const coreMaterial = tree.foliage.core.material.clone();
   coreMaterial.name = 'CanopyCore';
   restoreAuthored(coreMaterial, authoredFor(tree.foliage.core.material));
-  const coreMesh = new THREE.Mesh(tree.foliage.core.mesh.geometry, coreMaterial);
+  const coreGeometry = animated ? tree.foliage.core.mesh.geometry.clone() : tree.foliage.core.mesh.geometry;
+  if (animated) {
+    applySkinWeights(coreGeometry, height);
+    cloned.push(coreGeometry);
+  }
+  const coreMesh = animated
+    ? new THREE.SkinnedMesh(coreGeometry, coreMaterial)
+    : new THREE.Mesh(coreGeometry, coreMaterial);
   coreMesh.name = 'CanopyCore';
   group.add(coreMesh);
+  if (animated) skinned.push(coreMesh);
+
+  if (animated) {
+    group.updateMatrixWorld(true);
+    for (const mesh of skinned) mesh.bind(skeleton);
+    group.userData.wind = { loopSeconds: WIND_LOOP_SECONDS, strength: wind, bones: WIND_BONES };
+  }
 
   group.userData.canopyTree = {
     generatedWith: 'CanopyTree studio',
@@ -164,6 +308,7 @@ export async function exportTreeGLB(tree) {
       binary: true,
       onlyVisible: true,
       trs: false,
+      animations: animated && clip ? [clip] : [],
     });
     return new Blob([result], { type: 'model/gltf-binary' });
   } finally {
@@ -171,5 +316,6 @@ export async function exportTreeGLB(tree) {
     leafMaterial.dispose();
     coreMaterial.dispose();
     barkMaterial.dispose();
+    for (const geometry of cloned) geometry.dispose();
   }
 }

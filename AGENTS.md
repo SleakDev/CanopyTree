@@ -43,18 +43,18 @@ Data flows in one direction:
 
 ```
 index.html
-  ├─ public/thumbs/v1/       pre-rendered preset rail images
+  ├─ public/thumbs/v2/       pre-rendered preset rail images
   └─ src/main.js            app bootstrap, state owner, rebuild loop, export plumbing
        ├─ src/state.js      DEFAULTS, PARAM_META, presets, URL state, saved presets
        ├─ src/ui.js         panel DOM, controls, tabs, modals, shortcuts, mobile sheet
        ├─ src/scene.js      renderer, camera, lighting, backdrop, floor, capture
        ├─ src/ground.js     optional grass tufts and stones for scale
-       ├─ src/export.js     GLB baking (lazy-loaded)
+       ├─ src/export.js     GLB baking, wind rig (lazy-loaded)
        └─ src/tree/
-            ├─ skeleton.js  trunk/limb/crown layout and branch depth data
-            ├─ bark.js      bark geometry, fork/root sleeves, ground clip, texture
+            ├─ skeleton.js  species dispatch, trunk/limb/whorl/crown layout
+            ├─ bark.js      bark geometry, fork/root sleeves, ground clip, texture, wind
             ├─ voxelize.js  optional voxel remesh + diagnostic voxel shell
-            ├─ foliage.js   leaf geometry/texture, rosettes, colors, wind, core
+            ├─ foliage.js   leaf/bough anchors, textures, colors, wind, core
             └─ generate.js  assembly, stats, bounds, disposal
 ```
 
@@ -99,6 +99,48 @@ not survive share links or saved presets.
 Scene-only parameters are listed in **two** places that must stay aligned:
 `SCENE_ONLY_PARAMS` in `src/main.js` and `SCENE_ONLY` in `src/ui.js`. `voxelPreview` is
 handled separately because it only toggles visibility.
+
+### 2a. Species are structural, and every one keeps the skeleton contract
+
+`state.params.species` is a normal `options` parameter (`broadleaf`, `conifer`, and
+future families) and is **not** scene-only: changing it rebuilds the tree. It travels
+through presets, share links, and saved looks like any other value, and a missing value
+normalizes to `broadleaf`.
+
+`buildSkeleton` and `createFoliage` dispatch on it, but every species must return the
+same skeleton shape so bark, voxel, wind, PNG, and GLB keep working unchanged:
+
+```
+{ trunk: { points, radii, fork, topRadius },
+  branches: [{ points, radii, depth }],
+  tips: [{ position, direction }],
+  tiers: [{ t, radius, center }],   // conifer whorls; used for foliage rings
+  crown: { center, clusters, halfW, halfH, crownBottom, crownTop, ... },
+  forkSleeve: boolean, needles: boolean }
+```
+
+- `forkSleeve: false` skips the broadleaf crotch patch (conifers join the leader at
+  many heights).
+- Conifer foliage wraps tiers rather than following branches: `collectConiferAnchors`
+  builds inner/middle/outer rings per `tiers` entry using the cone surface normal.
+  Keep that ring layout when adding conifer parameters, or the silhouette turns into
+  tufts on spokes again. The lowest whorl starts at 34% of the leader height, which is
+  what keeps the trunk base and ground props visible. `gnarl` is the irregularity dial:
+  it jitters whorl spacing, tier radius, ring lobes/tilt, anchor gaps, and branch
+  length, so the cone never looks machine-stacked.
+- Conifer leaves are real sculpted geometry (`createConiferBlade`), not alpha-cut
+  cards: a V-folded strap with a lengthwise arc. Keep `position`, `normal`, `uv`, and
+  `color` attributes on any new blade mesh so instancing, vertex tinting, the wind
+  shader, and GLB baking keep working.
+- The conifer core is a wide dark cone from 30% height to just under the apex. It
+  exists to block sight lines through tier gaps; keep it wider than the inner ring
+  (about 60% of the cone radius) or the canopy reads as see-through.
+- `clusters: []` is valid when foliage anchors come from tiers instead of crown lobes;
+  the foliage builder must then supply its own core.
+- Keep each species on its own `rng.fork(...)` label and consume randomness in a fixed
+  order, or determinism breaks per species.
+- Add the species id to `SPECIES` in `state.js`; the chips, rail filtering, and
+  `presetsForSpecies` all read from it.
 
 ### 3. Rebuilds are async, debounced, token-guarded, and disposable
 
@@ -193,9 +235,11 @@ PNG export is rendered at fixed pixel sizes, independent of the window or pane s
   the output size, calls `viewer.frame(bounds)` for an F-key fit, captures, then
   restores the saved camera position, target, near/far, aspect, and view box. The live
   orbit must never be left changed after an export.
-- Live framing passes a `bottomInset` measured from the Looks rail, so the ground line
-  and the optional ground props stay clear of it. Exports call `frame(bounds)` with no
-  inset because they have no UI to avoid.
+- Live framing passes a `bottomInset` measured from the Looks rail and a `topInset`
+  measured from the top bar, so the ground line clears the rail and the crown clears
+  the chrome. `frame()` fits the box's width and height into that free band rather than
+  a bounding sphere; a sphere clips tall conifers. Exports call `frame(bounds)` with no
+  insets because they have no UI to avoid.
 
 PNG choices exposed by the UI:
 
@@ -208,13 +252,23 @@ PNG choices exposed by the UI:
 Default is **Square 2048×2048**. The PNG **Framing** choice is **Current view**
 (default) or **Center tree** (F-key fit, restored afterward). Transparent mode hides
 the backdrop, floor, contact shadows, and ground props. Exports always use natural
-materials and the remeshed bark.
+materials and the remeshed bark. `viewer.capture` zeroes `uTime`, `uWind`, and `uGust`
+for the duration of the render, then restores them, so PNGs and preset thumbnails are
+reproducible rest-pose images.
 
 GLB export (`src/export.js`, lazy-loaded) bakes leaf instances into one indexed mesh
 and includes `TrunkAndBranches`, `Foliage`, and `CanopyCore`. It intentionally excludes
 the backdrop, camera, shadow planes, ground props, and diagnostic voxel cubes. When
 voxelization is on, `TrunkAndBranches` contains the remeshed surface plus any preserved
 deep twigs.
+
+The GLB panel has an opt-in **Wind animation** switch (off by default). When on and
+`wind > 0`, the exporter builds a six-bone chain up the trunk, adds `skinIndex` /
+`skinWeight` to all three meshes (cloned, never the live geometry), and writes a
+seamless 12 s `Wind` clip with `GLTFExporter`'s `animations` option. Only bones above
+the root rotate, so the base stays planted; the amplitude tracks tree height so the
+export matches the studio reading. Skinning adds ~24 bytes per vertex (about 8 MB on a
+dense tree), which is why it stays opt-in. Per-leaf flutter is studio-only.
 
 When changing export sizes, update `src/ui.js` and the export sections of `README.md`;
 do not reintroduce viewport-dependent output.
@@ -232,6 +286,9 @@ do not reintroduce viewport-dependent output.
   dismisses it.
 - Verify mobile changes at a narrow viewport (about 420 px), including tab clicks,
   close, scrim tap, and focus behavior.
+- The species chip row lives inside the Looks rail, scrolls horizontally, is hidden
+  when the rail collapses, and filters built-in cards only. Saved looks stay visible
+  after the built-ins.
 - Preserve touch targets and safe-area insets (`env(safe-area-inset-bottom)`).
 - The theme, seed, and export controls stay in the top bar on phones; Share and Help
   are the first actions to collapse. Never hide the theme toggle, or dark mode becomes
@@ -276,6 +333,14 @@ format changes.
 - Dispose everything on rebuild. Leaks are easy to introduce with generated textures.
   The ground props group owns its geometry, materials, and blob texture; `dispose()`
   must keep releasing them on every toggle and tree rebuild.
+- Wood wind is a shader-only displacement driven by a per-vertex `bend` attribute
+  added to the final bark geometry after merging, clipping, and the voxel remesh. The
+  field is continuous in object space (`pow` of normalized height), so tubes, the fork
+  sleeve, and remeshed surfaces sway together without cracks. Keep the roots at 0 and
+  the amplitude below the leaf sway; the wood should read heavy, not rubbery.
+- The bark, leaf, and grass shaders each own a uniform set and are composed through
+  `syncWindUniforms()` in `main.js`. A new wind consumer must add its uniforms to
+  `tree.windUniforms` (or the ground-prop equivalent), not tick time itself.
 - Ground props are intentionally tiny (~6k grass vertices at high quality across three
   islands, plus faceted stones) and sway through their own wind uniforms, composed with
   the tree's in `main.js`. Do not turn them into instanced foliage or add per-leaf work.
@@ -316,15 +381,16 @@ format changes.
 
 ### Add a preset
 
-1. Add an entry to `PRESET_OVERRIDES` with `name`, `blurb`, `seed`, `tone`, and
-   `values` (only overrides of `DEFAULTS`).
-2. Keep the preset order in mind; the rail and `1`–`8` shortcuts are position-based
-   (currently eight built-ins).
+1. Add an entry to `PRESET_OVERRIDES` with `species`, `name`, `blurb`, `seed`, `tone`,
+   and `values` (only overrides of `DEFAULTS`).
+2. Keep the order in mind; chips filter the rail by species, and `1`–`9` map to
+   positions **within the active species** (thirteen built-ins today: eight broadleaf,
+   five conifer).
 3. Add its image path to `PRESET_THUMBNAILS` in `src/state.js`, then render the art with
    `__canopy.thumbnailData()` and save the result under `public/thumbs/<version>/`.
    Built-ins never generate thumbnails at runtime; only imported looks without art
    fall back to the lazy renderer.
-4. Bump `PRESET_THUMBNAIL_DIR` (`v1` → `v2`) whenever a preset's values, the foliage
+4. Bump `PRESET_THUMBNAIL_DIR` (`v2` → `v3`) whenever a preset's values, the foliage
    look, or the thumbnail framing change, so caches fetch fresh images.
 
 ### Change export sizes
@@ -369,7 +435,16 @@ Run before finishing any non-trivial change:
 10. Share URL reproduces the same seed and parameters; reset and presets work.
 11. Mobile bottom sheet opens above the scrim and is fully interactive.
 12. GLB export opens with bark and foliage and no studio geometry.
-13. Light/dark themes both read correctly, including canvas backdrop.
+13. **Species chips** switch families, filter the rail, and survive a share link,
+    preset, and saved look. Number keys stay inside the active family.
+14. A conifer builds with no fork sleeve, keeps its whorls on the leader, voxelizes,
+    sways, and exports static + animated without errors.
+15. **Wind animation** off produces a static GLB with no skin or animation; on produces
+    one 12 s `Wind` clip and three skinned meshes, and it loads back through
+    `GLTFLoader`. The base must stay planted and the crown must actually move.
+16. At `Wind = 1`, orbit the tree: the trunk and limbs sway subtly with the canopy, no
+    cracks at the fork, and no visible gap between twigs and leaves.
+17. Light/dark themes both read correctly, including canvas backdrop.
 
 ## Dev hooks
 
@@ -398,14 +473,21 @@ __canopy.tree.stats; // { leaves, rosettes, branches, vertices, triangles, ms }
 
 - Do not edit `dist/`, `node_modules/`, or `package-lock.json` by hand.
 - Do not introduce `Math.random()` into generation or use unseeded noise.
-- Do not add tree state outside `state.params`.
+- Do not add tree state outside `state.params`; species is structural state, not a UI
+  mode, and must round-trip through presets, share links, and saved looks.
+- Do not let a species skip the skeleton contract; bark, voxel, wind, and the GLB rig
+  all read trunk/branches/tips/crown.
 - Do not make PNG output depend on viewport size.
 - Do not let preview modes (hide, gray, wireframe, voxel grid) leak into exports.
 - Do not remove the marching-cubes weld before decimation.
 - Do not change ground/root/floor constants independently.
 - Do not rebuild on every live tick of the expensive voxel sliders.
 - Do not generate preset thumbnails during boot or on the first-paint path; built-in
-  art ships in `public/thumbs/v1/` and only missing art uses the lazy fallback.
+  art ships in `public/thumbs/v2/` and only missing art uses the lazy fallback.
 - Do not add runtime dependencies casually; the project is intentionally small.
+- Do not skin, clone-edit, or otherwise mutate the live bark/foliage geometry while
+  exporting; add skin data to export-only clones and dispose them.
+- Do not bake the wind rig unless the export dialog's switch is on; the default GLB
+  stays static and lean.
 - Do not leave stale geometry, materials, or textures undisposed after a rebuild.
 - Do not remove accessibility labels, focus states, or keyboard shortcuts.
