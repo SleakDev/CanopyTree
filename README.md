@@ -41,10 +41,11 @@ and the preset rail along the bottom.*
 - **View settings** — hide the foliage or the wood to inspect structure, or switch the
   stage to flat gray or wireframe shading. These are preview-only and never affect
   exports, presets, or share links.
-- **Ground details** — on by default, the Scene tab adds three planted islands around
-  the base, each mixing grass tufts with a stone or two, so the tree reads at scale from
-  any orbit. It is scene furniture only, not part of the tree, presets, or GLB exports;
-  turn it off for the plain studio stage, and transparent PNGs hide it with the floor.
+- **Ground details** — on by default, the eye menu on the left stage rail adds three
+  planted islands around the base, each mixing grass tufts with a stone or two, so the
+  tree reads at scale from any orbit. It is scene furniture only, not part of the tree
+  geometry or GLB exports; turn it off for the plain studio stage, and transparent PNGs
+  hide it with the floor.
 - **Responsive UI** — fixed side panel on desktop and tablet, a bottom-sheet drawer on
   phones and short landscape viewports, collapsible controls, keyboard shortcuts, and
   a help guide.
@@ -82,14 +83,15 @@ to `127.0.0.1:5173`.
 - **Presets** — pick a species chip above the bottom rail, then a look (or keys
   `1`–`9` within the active family). **Surprise me** rolls a new seed inside that same
   species, so a conifer slot stays a conifer. Parameters can then be tuned freely.
-- **Save / import** — **Save** stores the current seed, shape, foliage, and scene as a
-  named look in this browser. Saved looks sit after the built-ins, can be deleted from
-  their card, and can be downloaded as JSON. **Import** reads a single preset, a list,
-  or a downloaded library from a JSON file, so looks move between devices.
-- **View** — the View pill on the left side of the stage starts collapsed; expand it
-  from its chevron. Its eye icon opens the visibility menu for **Leaves** and
-  **Branches**, and the shading icon switches between **Natural**, **Gray** (untextured
-  clay), and **Wireframe**. Hiding leaves also hides the dark canopy core, so the
+- **Save / import** — **Save** sits at the right of the species chip row and stores the
+  current seed, shape, foliage, and scene as a named look in this browser. Saved looks
+  sit after the built-ins, can be deleted from their card, and can be downloaded as
+  JSON. **Import** lives in the top bar next to **Export** and reads a single preset, a
+  list, or a downloaded library from a JSON file, so looks move between devices.
+- **View** — the vertical View rail on the left side of the stage starts collapsed;
+  expand it from the floating chevron handle. Its eye icon opens the visibility menu
+  for **Leaves**, **Branches**, and **Ground details**, and the shading icon switches
+  between **Natural**, **Gray** (untextured clay), and **Wireframe**. Hiding leaves also hides the dark canopy core, so the
   branch structure reads clearly. Modes are preview-only: they do not change parameters, presets, URLs,
   or exported files, and the choice is remembered separately in the browser.
 - **Voxelize** — the **Voxel** tab turns the trunk and selected branch levels into one
@@ -101,10 +103,11 @@ to `127.0.0.1:5173`.
   grid** previews the raw blocky shell; it is a diagnostic view and never reaches
   exports. The preview shows the voxelized core; deeper branch levels are preserved as
   smooth tubes and stay out of that view.
-- **Collapse** — the arrow in the bottom Looks rail folds it down to its header while
-  keeping Save and Import available. The close button in the top-right of the controls
-  panel collapses it on desktop to a floating **Tune** button; on mobile the same
-  button closes the bottom sheet. Both states are remembered in the browser.
+- **Collapse** — the chevron at the right of the species/Save row folds the preset
+  rail away while keeping the category chips and Save visible. The close button in the
+  top-right of the controls panel collapses it on desktop to a floating **Tune**
+  button; on mobile the same button closes the bottom sheet. Both states are remembered
+  in the browser.
 - **Theme** — the sun/moon button flips the interface and the canvas between light and
   dark. Each backdrop has a light and a dark palette, so the stage follows the
   surrounding chrome; the choice is remembered in the browser.

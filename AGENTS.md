@@ -98,7 +98,9 @@ not survive share links or saved presets.
 
 Scene-only parameters are listed in **two** places that must stay aligned:
 `SCENE_ONLY_PARAMS` in `src/main.js` and `SCENE_ONLY` in `src/ui.js`. `voxelPreview` is
-handled separately because it only toggles visibility.
+handled separately because it only toggles visibility. `groundProps` is scene-only but
+its switch lives in the View visibility popover, not in `PARAM_GROUPS.scene`; it still
+round-trips through presets and share links.
 
 ### 2a. Species are structural, and every one keeps the skeleton contract
 
@@ -286,9 +288,20 @@ do not reintroduce viewport-dependent output.
   dismisses it.
 - Verify mobile changes at a narrow viewport (about 420 px), including tab clicks,
   close, scrim tap, and focus behavior.
-- The species chip row lives inside the Looks rail, scrolls horizontally, is hidden
-  when the rail collapses, and filters built-in cards only. Saved looks stay visible
-  after the built-ins.
+- The species chip row sits at the top of the Looks rail with **Save** and the collapse
+  chevron pinned to its right; the row scrolls horizontally and filters built-in cards
+  only. Saved looks stay visible after the built-ins. **Import** lives in the top bar
+  beside Export. Collapsing hides only the preset rail; the chip row stays usable.
+- The view rail is a vertical stack. Collapsing slides it left off stage behind a
+  circular chevron handle (the mirror of the customize panel/Tune pattern), so the
+  rail's height never changes during the transition.
+- Pressing **H** hides the top bar, the customize panel, the Looks rail, and the view
+  controls behind an opacity rule. Do not reintroduce entrance animations with
+  `fill-mode: both` on those elements: the fill would pin opacity at 1 and break H.
+- The side panel's bottom edge is driven by `--looks-height`, published from
+  `main.js` and kept fresh by a `ResizeObserver` on `#looks`. The Looks rail grows
+  when species chips appear or new categories are added; never hard-code a panel
+  bottom that assumes the rail's old height.
 - Preserve touch targets and safe-area insets (`env(safe-area-inset-bottom)`).
 - The theme, seed, and export controls stay in the top bar on phones; Share and Help
   are the first actions to collapse. Never hide the theme toggle, or dark mode becomes
@@ -309,7 +322,7 @@ Browser-local keys and their owners:
 | `canopytree-view-v1` | Preview modes: hide leaves/branches, shading. |
 | `canopytree-theme` | Light/dark interface theme. |
 | `canopytree-panel-collapsed` | Desktop panel collapsed / mobile sheet state. |
-| `canopytree-looks-collapsed` | Looks rail collapsed state. |
+| `canopytree-looks-collapsed` | Preset rail collapsed state. |
 | `canopytree-custom-presets-v1` | Saved custom presets with thumbnails. |
 
 Share links use the URL hash (`encodeState` / `decodeState`, version `v: 1`) and only

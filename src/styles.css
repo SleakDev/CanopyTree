@@ -210,7 +210,7 @@ svg {
   box-shadow: var(--shadow-chrome);
   backdrop-filter: blur(22px) saturate(1.25);
   -webkit-backdrop-filter: blur(22px) saturate(1.25);
-  animation: drop-in 0.55s var(--ease) both;
+  animation: drop-in 0.55s var(--ease) backwards;
 }
 
 .brand {
@@ -423,7 +423,7 @@ a.icon-button {
   position: fixed;
   top: 88px;
   right: 16px;
-  bottom: 180px;
+  bottom: var(--looks-height, 196px);
   z-index: 15;
   width: 334px;
   display: flex;
@@ -435,7 +435,7 @@ a.icon-button {
   box-shadow: var(--shadow-panel);
   backdrop-filter: blur(24px) saturate(1.15);
   -webkit-backdrop-filter: blur(24px) saturate(1.15);
-  animation: rise-in 0.6s 0.06s var(--ease) both;
+  animation: rise-in 0.6s 0.06s var(--ease) backwards;
   transition: opacity 0.26s ease, transform 0.34s var(--ease);
 }
 
@@ -529,10 +529,12 @@ a.icon-button {
   left: 16px;
   z-index: 15;
   display: flex;
+  flex-direction: column;
   flex: 0 0 auto;
   align-items: center;
-  gap: 4px;
-  height: 44px;
+  gap: 2px;
+  width: 44px;
+  height: auto;
   padding: 5px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -541,11 +543,60 @@ a.icon-button {
   box-shadow: var(--shadow-panel);
   backdrop-filter: blur(24px) saturate(1.15);
   -webkit-backdrop-filter: blur(24px) saturate(1.15);
-  animation: rise-in 0.6s 0.04s var(--ease) both;
+  transition:
+    opacity 0.26s ease,
+    transform 0.34s var(--ease);
+}
+
+/* Collapsed controls slide left off stage, leaving a View handle behind, the same
+   way the customize panel slides right to a Tune button. */
+.view-controls.is-collapsed {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(calc(-100% - 28px));
+  transition:
+    opacity 0.26s ease,
+    transform 0.34s var(--ease);
+}
+
+.view-fab {
+  position: fixed;
+  top: 88px;
+  left: 16px;
+  z-index: 25;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(24px) saturate(1.15);
+  -webkit-backdrop-filter: blur(24px) saturate(1.15);
+  color: var(--muted);
+}
+
+.view-fab:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.view-fab svg {
+  width: 18px;
+  height: 18px;
+}
+
+#view-controls.is-collapsed + .view-fab {
+  display: inline-flex;
+  animation: fade-in 0.3s var(--ease) both;
 }
 
 .view-rail {
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 2px;
 }
@@ -593,14 +644,6 @@ a.icon-button {
 
 .view-collapse svg {
   transition: transform 0.22s var(--ease);
-}
-
-.view-controls.is-collapsed .view-rail {
-  display: none;
-}
-
-.view-controls.is-collapsed .view-collapse svg {
-  transform: rotate(180deg);
 }
 
 .view-popover {
@@ -800,64 +843,8 @@ input[type="range"]::-moz-range-thumb {
   box-shadow: 0 1px 4px rgba(20, 25, 14, 0.2);
 }
 
-/* With the quick controls gone, the toggle is the first thing in the panel. */
-.panel-scroll > .advanced-toggle:first-child {
-  margin-top: 0;
-  padding-top: 4px;
-  border-top: 0;
-}
-
-.advanced-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  margin-top: 16px;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  color: var(--ink-soft);
-  font-size: 11.5px;
-  font-weight: 550;
-  letter-spacing: -0.005em;
-  transition: color 0.16s ease;
-}
-
-.advanced-toggle:hover {
-  color: var(--ink);
-}
-
-.advanced-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.advanced-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--line-strong);
-  transition: background 0.16s ease;
-}
-
-.advanced-toggle[aria-expanded="true"] .advanced-dot {
-  background: var(--accent);
-}
-
-.advanced-toggle .chevron {
-  width: 16px;
-  height: 16px;
-  color: var(--muted-2);
-  transition: transform 0.22s var(--ease);
-}
-
-.advanced-toggle[aria-expanded="true"] .chevron {
-  transform: rotate(180deg);
-}
-
 .advanced-body {
-  padding-top: 13px;
+  padding-top: 3px;
 }
 
 .tabs {
@@ -1012,27 +999,21 @@ input[type="range"]::-moz-range-thumb {
   box-shadow: var(--shadow-panel);
   backdrop-filter: blur(22px) saturate(1.15);
   -webkit-backdrop-filter: blur(22px) saturate(1.15);
-  animation: rise-in 0.6s 0.12s var(--ease) both;
+  animation: rise-in 0.6s 0.12s var(--ease) backwards;
 }
 
-.looks-head {
+.looks-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 0 3px 8px;
-}
-
-.looks-note {
-  font-size: 9.5px;
-  color: var(--muted-2);
-  letter-spacing: -0.01em;
+  gap: 8px;
+  padding: 0 3px 9px;
 }
 
 .species-chips {
   display: flex;
+  flex: 1;
+  min-width: 0;
   gap: 5px;
-  padding: 0 3px 9px;
   overflow-x: auto;
   scrollbar-width: none;
   scroll-behavior: smooth;
@@ -1071,25 +1052,15 @@ input[type="range"]::-moz-range-thumb {
   border-color: transparent;
 }
 
-.looks.is-collapsed .species-chips {
-  display: none;
-}
-
-.looks-tools {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-
 .looks-tool {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 5px;
-  height: 24px;
-  padding: 0 8px;
+  height: 23px;
+  padding: 0 9px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 99px;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: -0.005em;
@@ -1119,8 +1090,9 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .looks-collapse {
-  width: 26px;
+  width: 23px;
   padding: 0;
+  justify-content: center;
 }
 
 .looks-collapse svg {
@@ -1131,12 +1103,12 @@ input[type="range"]::-moz-range-thumb {
   padding-bottom: 9px;
 }
 
-.looks.is-collapsed .preset-rail {
-  display: none;
+.looks.is-collapsed .looks-top {
+  padding-bottom: 0;
 }
 
-.looks.is-collapsed .looks-head {
-  padding-bottom: 2px;
+.looks.is-collapsed .preset-rail {
+  display: none;
 }
 
 .looks.is-collapsed .looks-collapse svg {
@@ -1370,7 +1342,7 @@ input[type="range"]::-moz-range-thumb {
 .hint {
   position: fixed;
   left: 50%;
-  bottom: 196px;
+  bottom: calc(var(--looks-height, 196px) - 2px);
   z-index: 12;
   display: flex;
   align-items: center;
@@ -1851,12 +1823,15 @@ kbd {
 
 .ui-hidden .topbar,
 .ui-hidden .view-controls,
+.ui-hidden .view-fab,
 .ui-hidden .panel,
 .ui-hidden .looks,
 .ui-hidden .hint,
 .ui-hidden .tune-fab,
 .ui-hidden .mobile-scrim {
-  opacity: 0;
+  /* `!important` beats the entrance animation's fill mode, which otherwise
+     keeps the top bar and Looks rail at opacity 1 after H. */
+  opacity: 0 !important;
   pointer-events: none;
   transition: opacity 0.28s ease, transform 0.28s var(--ease);
 }
@@ -2046,6 +2021,11 @@ kbd {
     left: 10px;
   }
 
+  .view-fab {
+    top: 74px;
+    left: 10px;
+  }
+
   .panel {
     top: auto;
     left: 10px;
@@ -2082,10 +2062,6 @@ kbd {
     bottom: max(8px, env(safe-area-inset-bottom));
     padding: 9px 11px 10px;
     border-radius: 18px;
-  }
-
-  .looks-note {
-    display: none;
   }
 
   .look-card {
@@ -2186,6 +2162,17 @@ kbd {
   .brand-tag {
     display: none;
   }
+
+  /* Keep Import reachable without letting the top bar crowd the seed field. */
+  #import-preset-button {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  #import-preset-button span {
+    display: none;
+  }
 }
 
 @media (max-width: 700px) {
@@ -2267,7 +2254,7 @@ kbd {
     border-radius: 16px;
   }
 
-  .looks-head {
+  .looks-top {
     padding: 0 2px 6px;
   }
 
@@ -2334,6 +2321,11 @@ kbd {
     left: 16px;
   }
 
+  .view-fab {
+    top: 88px;
+    left: 16px;
+  }
+
   .tune-fab {
     top: 88px;
     right: 16px;
@@ -2347,7 +2339,7 @@ kbd {
     top: 88px;
     left: auto;
     right: 16px;
-    bottom: 180px;
+    bottom: var(--looks-height, 196px);
     width: 334px;
     max-height: none;
     z-index: 15;
@@ -2355,7 +2347,7 @@ kbd {
     pointer-events: auto;
     transform: none;
     border-radius: var(--radius-lg);
-    animation: rise-in 0.6s 0.06s var(--ease) both;
+    animation: rise-in 0.6s 0.06s var(--ease) backwards;
     transition: opacity 0.26s ease, transform 0.34s var(--ease);
   }
 
@@ -2392,6 +2384,11 @@ kbd {
     left: 8px;
   }
 
+  .view-fab {
+    top: 68px;
+    left: 8px;
+  }
+
   .brand-name {
     display: none;
   }
@@ -2423,7 +2420,7 @@ kbd {
 
 @media (max-height: 760px) and (min-width: 1121px) {
   .panel {
-    bottom: 164px;
+    bottom: var(--looks-height, 164px);
   }
 
   .looks {
@@ -2443,7 +2440,7 @@ kbd {
   }
 
   .hint {
-    bottom: 176px;
+    bottom: var(--looks-height, 176px);
   }
 }
 
@@ -2451,14 +2448,12 @@ kbd {
   .hint {
     display: none;
   }
+}
 
+@media (max-height: 660px) and (min-width: 600px) {
   .panel {
     top: 80px;
-    bottom: 140px;
-  }
-
-  .looks-note {
-    display: none;
+    bottom: var(--looks-height, 140px);
   }
 }
 

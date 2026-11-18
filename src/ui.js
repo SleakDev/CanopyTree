@@ -74,6 +74,7 @@ export function createUI(options) {
     panelClose: document.getElementById('panel-close'),
     panelReset: document.getElementById('panel-reset'),
     viewControls: document.getElementById('view-controls'),
+    viewFab: document.getElementById('view-fab'),
     viewCollapse: document.getElementById('view-collapse'),
     viewVisibility: document.getElementById('view-visibility-button'),
     viewShading: document.getElementById('view-shading-button'),
@@ -81,10 +82,9 @@ export function createUI(options) {
     viewShadingMenu: document.getElementById('view-shading-menu'),
     viewLeaves: document.getElementById('view-leaves'),
     viewBranches: document.getElementById('view-branches'),
+    viewGround: document.getElementById('view-ground'),
     looks: document.getElementById('looks'),
     looksCollapse: document.getElementById('looks-collapse'),
-    advancedToggle: document.getElementById('advanced-toggle'),
-    advancedBody: document.getElementById('advanced-body'),
     tabs: document.getElementById('param-tabs'),
     paramPanel: document.getElementById('param-panel'),
     seedDice: document.getElementById('seed-dice'),
@@ -323,7 +323,11 @@ export function createUI(options) {
   function paintViewControls() {
     if (dom.viewLeaves) dom.viewLeaves.checked = !viewState.hideLeaves;
     if (dom.viewBranches) dom.viewBranches.checked = !viewState.hideBranches;
-    dom.viewVisibility?.classList.toggle('is-active', viewState.hideLeaves || viewState.hideBranches);
+    if (dom.viewGround) dom.viewGround.checked = Boolean(getParams().groundProps);
+    dom.viewVisibility?.classList.toggle(
+      'is-active',
+      viewState.hideLeaves || viewState.hideBranches || !getParams().groundProps,
+    );
     dom.viewShading?.classList.toggle('is-active', viewState.shading !== 'natural');
     for (const button of dom.viewShadingMenu?.querySelectorAll('[data-shading]') ?? []) {
       const active = button.dataset.shading === viewState.shading;
@@ -402,17 +406,6 @@ export function createUI(options) {
     const next = (current + direction + tabs.length) % tabs.length;
     tabs[next].focus();
     selectTab(tabs[next].dataset.tab);
-  });
-
-  dom.advancedToggle.addEventListener('click', () => {
-    const open = dom.advancedToggle.getAttribute('aria-expanded') === 'true';
-    dom.advancedToggle.setAttribute('aria-expanded', open ? 'false' : 'true');
-    dom.advancedBody.hidden = open;
-    if (!open) {
-      requestAnimationFrame(() => {
-        dom.advancedBody.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      });
-    }
   });
 
   dom.panelReset.addEventListener('click', () => {
@@ -657,12 +650,6 @@ export function createUI(options) {
     else dom.seedInput.value = next;
   });
 
-  /* -------------------------------------------------------------- advanced */
-
-  // The panel now holds only the advanced controls, so start them expanded.
-  dom.advancedToggle.setAttribute('aria-expanded', 'true');
-  dom.advancedBody.hidden = false;
-
   /* ------------------------------------------------------------- chrome ops */
 
   dom.shareButton.addEventListener('click', async () => {
@@ -706,18 +693,32 @@ export function createUI(options) {
     openHelp();
   });
 
-  function setViewCollapsed(collapsed) {
+  function setViewCollapsed(collapsed, { focus = false } = {}) {
     dom.viewControls?.classList.toggle('is-collapsed', collapsed);
-    if (!dom.viewCollapse) return;
-    const label = collapsed ? 'Expand view controls' : 'Collapse view controls';
-    dom.viewCollapse.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-    dom.viewCollapse.setAttribute('aria-label', label);
-    dom.viewCollapse.setAttribute('title', label);
+    // `inert` keeps the off-stage rail out of the tab order without using
+    // visibility, which would suppress the slide transition on expand.
+    if (dom.viewControls) dom.viewControls.inert = collapsed;
+    if (dom.viewFab) dom.viewFab.inert = !collapsed;
+    if (dom.viewCollapse) {
+      const label = collapsed ? 'Expand view controls' : 'Collapse view controls';
+      dom.viewCollapse.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      dom.viewCollapse.setAttribute('aria-label', label);
+      dom.viewCollapse.setAttribute('title', label);
+    }
     if (collapsed) closeViewMenus();
+    if (focus) {
+      requestAnimationFrame(() => {
+        (collapsed ? dom.viewFab : dom.viewCollapse)?.focus({ preventScroll: true });
+      });
+    }
   }
 
   dom.viewCollapse?.addEventListener('click', () => {
-    setViewCollapsed(!dom.viewControls?.classList.contains('is-collapsed'));
+    setViewCollapsed(!dom.viewControls?.classList.contains('is-collapsed'), { focus: true });
+  });
+
+  dom.viewFab?.addEventListener('click', () => {
+    setViewCollapsed(false, { focus: true });
   });
 
   // Start folded so the View pill stays out of the way until it is needed.
@@ -737,6 +738,10 @@ export function createUI(options) {
   });
   dom.viewBranches?.addEventListener('change', () => {
     setView({ hideBranches: !dom.viewBranches.checked });
+  });
+  dom.viewGround?.addEventListener('change', () => {
+    onParamChange('groundProps', dom.viewGround.checked, 'commit');
+    paintViewControls();
   });
   dom.viewShadingMenu?.addEventListener('click', (event) => {
     const button = event.target.closest('[data-shading]');
@@ -791,6 +796,7 @@ export function createUI(options) {
     } catch {
       /* storage can be unavailable */
     }
+    window.dispatchEvent(new Event('canopytree:layout'));
   }
 
   function setPanelCollapsed(collapsed) {
@@ -832,6 +838,17 @@ export function createUI(options) {
 
   function setUIHidden(hidden, { notify = true } = {}) {
     uiHidden = hidden;
+    // Entrance animations use fill modes that can pin opacity while running or in
+    // a background tab. Kill them on first hide so H always clears the chrome.
+    if (hidden) {
+      for (const element of [
+        document.getElementById('topbar'),
+        dom.panel,
+        dom.looks,
+      ]) {
+        if (element) element.style.animation = 'none';
+      }
+    }
     document.body.classList.toggle('ui-hidden', hidden);
     dom.reveal.hidden = !hidden;
     if (notify) onToggleHidden?.(hidden);
@@ -1498,6 +1515,7 @@ export function createUI(options) {
     for (const key of Object.keys(PARAM_META)) {
       updateState(key, params[key]);
     }
+    paintViewControls();
     dom.seedInput.value = params.seed;
     if (seedHistory[seedIndex] !== params.seed) {
       seedHistory = seedHistory.slice(0, seedIndex + 1);

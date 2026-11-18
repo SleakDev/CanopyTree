@@ -132,6 +132,30 @@ function stageTopInset() {
   return Math.max(0, bar.getBoundingClientRect().height + 10);
 }
 
+/**
+ * The Looks rail grows and shrinks (species chips, collapsing). Publish its
+ * measured height so the fixed side panel always ends above it instead of
+ * overlapping the rail's buttons.
+ */
+function syncStageInsets() {
+  const looks = document.getElementById('looks');
+  if (!looks) return;
+  const height = Math.round(looks.getBoundingClientRect().height);
+  document.documentElement.style.setProperty('--looks-height', `${height + 28}px`);
+}
+
+const looksElement = document.getElementById('looks');
+let looksResizeObserver = null;
+if (looksElement && typeof ResizeObserver === 'function') {
+  looksResizeObserver = new ResizeObserver(syncStageInsets);
+  looksResizeObserver.observe(looksElement);
+}
+window.addEventListener('resize', syncStageInsets);
+// The rail can also collapse without changing size first (display: none), so the
+// UI asks for a refresh when it toggles.
+window.addEventListener('canopytree:layout', syncStageInsets);
+syncStageInsets();
+
 ui.registerFrameHandler(() => {
   if (currentTree) {
     viewer.frame(currentTree.bounds, {

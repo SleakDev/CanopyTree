@@ -212,7 +212,7 @@ export const PARAM_GROUPS = [
   {
     id: 'scene',
     label: 'Scene',
-    controls: ['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'groundProps', 'quality'],
+    controls: ['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'quality'],
   },
 ];
 
