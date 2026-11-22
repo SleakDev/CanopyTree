@@ -17,15 +17,15 @@ and the preset rail along the bottom.*
 - **Seeded & deterministic** — the same seed + parameters always produce the same tree.
 - **Live controls** — trunk, limbs, crown, leaves, and scene sliders rebuild the tree
   in place (typically 60–160 ms).
-- **Two tree families** — Broadleaf and Conifer, each with its own skeleton and
-  foliage: a forking trunk under rounded leaf masses, or a straight leader hung with
-  whorls of needle sprays. Species chips above the Looks rail switch families, and the
-  rail filters to that family's looks.
-- **Thirteen presets** — eight broadleaf looks (Reference Oak, Silver Maple, Lush
-  Broadleaf, Young Sapling, Windblown, Bonsai, Autumn, Cherry Blossom) and five
-  conifers (Silver Spruce, Blue Fir, Alpine Fir, Golden Spruce, Cedar Spire), each with
-  its own seed and palette. Preset cards use pre-rendered thumbnails, so the first load
-  only grows the tree on stage.
+- **Three tree families** — Broadleaf, Conifer, and Palm, each with its own skeleton
+  and foliage: a forking trunk under rounded leaf masses, a straight leader hung with
+  whorled needles, or a bare ringed trunk under arching fronds. Species chips above the
+  Looks rail switch families, and the rail filters to that family's looks.
+- **Fifteen presets** — eight broadleaf looks (Reference Oak, Silver Maple, Lush
+  Broadleaf, Young Sapling, Windblown, Bonsai, Autumn, Cherry Blossom), five conifers
+  (Silver Spruce, Blue Fir, Alpine Fir, Golden Spruce, Cedar Spire), and two palms
+  (Coconut Palm, Date Palm), each with its own seed and palette. Preset cards use
+  pre-rendered thumbnails, so the first load only grows the tree on stage.
 - **Instanced foliage** — thousands of individually curved, textured leaf cards arranged
   in rosettes, with per-leaf color variation, a wind shader, and quality-based LOD.
   The same wind drives a slow cantilever sway across the trunk and limbs, so the wood
@@ -82,7 +82,8 @@ to `127.0.0.1:5173`.
   receives each effect; the rest keep the untouched blade shape.
 - **Presets** — pick a species chip above the bottom rail, then a look (or keys
   `1`–`9` within the active family). **Surprise me** rolls a new seed inside that same
-  species, so a conifer slot stays a conifer. Parameters can then be tuned freely.
+  species, so a conifer slot stays a conifer and a palm stays a palm. Parameters can
+  then be tuned freely.
 - **Save / import** — **Save** sits at the right of the species chip row and stores the
   current seed, shape, foliage, and scene as a named look in this browser. Saved looks
   sit after the built-ins, can be deleted from their card, and can be downloaded as
@@ -167,6 +168,11 @@ The pipeline lives in `src/tree/` and is intentionally separated into stages:
    **Branch depth** (6–14), branches per whorl from **Main limbs**, and each whorl is
    offset by the golden angle so rings never line up. Lower whorls grow side sprays;
    the crown is a cone envelope with no clusters and no fork sleeve.
+   Palm grows a slender, slightly leaning ringed column at about 1.8× the slider and
+   stops there — no limbs. It reuses the shared Catmull-Rom trunk generator with a
+   gentle S-curve, a banded 10×36 profile, and the root-sleeve pipeline; its crown is a
+   minimal envelope used for framing, while the fronds themselves are generated from
+   the trunk tip.
 
 3. **Bark** (`src/tree/bark.js`)
    A hand-built 40×96 trunk mesh keeps buttress lobes locked to world-space angles.
@@ -189,8 +195,16 @@ The pipeline lives in `src/tree/` and is intentionally separated into stages:
    a surface instead of ending in a hem. A
    procedural 512×1024 grayscale texture supplies fiber, cracks, and grain,
    tinted by an HSL bark color and reused as a bump map. Vertex colors darken
-   crevices and brighten exposed ridges. The texture uses mirrored wrapping,
-   which hides the painted tile seam that would otherwise band across the trunk.
+   crevices and brighten exposed ridges. Palms share the same trunk generator at a
+   lighter 10×36 resolution: the vertical furrows become irregular band bulges, and a
+   seamless fine-grain detail map supplies vertical fibre, small cracks, lenticels, and
+   tonal mottling. The leaf-scar bands stay geometric and vertex-colored, and the map
+   tiles exactly twice around the column with wrap-copied edge columns and
+   `RepeatWrapping`, so there is no painted seam. The shared root sleeve gets a deeper
+   palm inset and a larger flare, giving the rounded buttress toes without the collar
+   that a thin column would otherwise expose. The branching species' map uses mirrored
+   wrapping, which hides the painted tile seam that would otherwise band across the
+   trunk.
    The optional **Voxelize wood** pass (`src/tree/voxelize.js`) rasterizes the
    trunk and the chosen branch levels into a solid volume, flood-fills the air,
    and reconstructs the surface with marching cubes. A `three-mesh-bvh` tree
@@ -238,6 +252,16 @@ The pipeline lives in `src/tree/` and is intentionally separated into stages:
    perfectly stacked cone. A dark inner cone fills the space behind the boughs, so gaps
    between tiers read as shaded foliage instead of see-through holes.
 
+   Palms skip instanced cards entirely. `src/tree/fronds.js` builds one merged low-poly
+   frond mesh with a bare petiole, smooth blade normals around a raised rachis, plus a
+   separate five-coconut bunch with its own brown material. A rosette of short young
+   spear leaves closes the crown centre, and the bunch hangs at the crown front like the
+   reference. The crown sits directly on a closed, domed bark top — no separate
+   crownshaft. There is no frond texture map and no canopy core: per-vertex colour and
+   smooth frond normals keep the blades soft while the outline stays low-poly. **Leaf
+   masses** sets the frond count, and **Crown width**, **Leaf size**, and **Leaf droop**
+   set reach, blade width, and arch.
+
 5. **Assembly** (`src/tree/generate.js`)
    Bark, core, and instanced leaves are grouped, bounded, and measured. Every rebuild
    disposes the previous geometry, materials, and textures to avoid GPU leaks.
@@ -268,15 +292,18 @@ thumbnails, and exports together.
   backdrop, ground shadows, and the optional ground details.
 - **GLB** — leaf instances are baked into one indexed mesh so the model opens correctly
   in Blender, Unity, and three.js. The file includes:
-  - `TrunkAndBranches` (bark map + bump map),
-  - `Foliage` (leaf texture with alpha, vertex colors),
-  - `CanopyCore` (inner leaf texture).
+  - `TrunkAndBranches` (bark map + bump map; seamless palm detail map),
+  - `Foliage` (leaf texture with alpha, vertex colors; palm fronds and leafy crown centre),
+  - `Coconuts` (separate brown, vertex-colored palm coconut cluster; absent on other species),
+  - `CanopyCore` (inner leaf texture; absent on palms).
 
   A 4–5k-leaf tree is roughly 12–14 MB because every leaf is real geometry; dense
-  conifers carry ~10k sculpted blades and land nearer 30–35 MB. The scene background,
-  camera, and shadow planes are intentionally excluded. When **Voxelize wood** is
-  enabled, `TrunkAndBranches` contains the remeshed surface (plus any preserved deep
-  twigs); the diagnostic voxel-grid cubes are never exported.
+  conifers carry ~10k sculpted blades and land nearer 30–35 MB. Palms export their
+  shared trunk and merged low-poly crown, so they stay around 3.2 MB static (about
+  4.3 MB with the wind clip). The
+  scene background, camera, and shadow planes are intentionally excluded. When
+  **Voxelize wood** is enabled, `TrunkAndBranches` contains the remeshed surface
+  (plus any preserved deep twigs); the diagnostic voxel-grid cubes are never exported.
 
   The 3D panel also has a **Wind animation** switch, off by default. Turning it on
   skins all three meshes to a six-joint chain up the trunk and bakes a seamless 12 s
@@ -294,7 +321,7 @@ vercel.json         immutable caching for versioned preset art
 docs/
   canopytree-screenshot.png   studio screenshot used above
 public/
-  thumbs/v2/        pre-rendered preset rail images
+  thumbs/v3/        pre-rendered preset rail images
 src/
   main.js          app bootstrap, rebuild loop, dev hook
   state.js         defaults, species, presets, parameter metadata, URL state
@@ -310,13 +337,15 @@ src/
     bark.js        bark geometry, texture, material, wood wind
     voxelize.js    optional voxel remesh + diagnostic voxel shell
     foliage.js     leaf/needle textures, anchors, colors, wind, core
+    fronds.js      palm crown: merged low-poly fronds, coconuts, wind
     generate.js    tree assembly, stats, disposal
 ```
 
 ## Performance
 
 - Default preset builds in roughly 60–160 ms and renders ~4,000–6,000 leaves; conifers
-  sit around 10,000 sculpted blades, which is why their builds land nearer 300–450 ms.
+  sit around 10,000 sculpted blades (300–450 ms), while palms reuse the shared trunk
+  and root-sleeve pass, so they also build in about 200–400 ms with far fewer leaves.
 - Foliage uses `InstancedMesh` with `frustumCulled` disabled because the instance
   bounds are large. It is one draw call normally, and up to four when curl/fold
   coverage splits the crown into shape variants.
@@ -324,7 +353,7 @@ src/
   `rebuild()`, `frame()`, `render()`, and `look(position, target)` for inspection.
 - Rebuilds are scheduled with `setTimeout` rather than `requestAnimationFrame`, so
   generation still completes when the tab is backgrounded.
-- Preset rail images are pre-rendered files in `public/thumbs/v2/` (~14 KB each), so
+- Preset rail images are pre-rendered files in `public/thumbs/v3/` (~14 KB each), so
   page load never builds extra trees or spins up a second WebGL context. `Save` still
   captures a thumbnail from the live canvas for custom looks.
 

@@ -279,7 +279,7 @@ async function performRebuild() {
     if (withGust) viewer.triggerGust();
 
     console.info(
-      `[CanopyTree] ${nextTree.stats.leaves.toLocaleString()} leaves · ${nextTree.stats.branches} limbs · ${Math.round(nextTree.stats.ms)} ms`,
+      `[CanopyTree] ${nextTree.stats.leaves.toLocaleString()} ${nextTree.stats.foliageLabel ?? 'leaves'} · ${nextTree.stats.branches} ${nextTree.stats.foliageLabel === 'fronds' ? 'trunk' : 'limbs'} · ${Math.round(nextTree.stats.ms)} ms`,
     );
   } catch (error) {
     if (runToken !== buildToken) return;
@@ -411,8 +411,9 @@ function applyGroundProps() {
 function snapshotViewMaterials(tree) {
   const entries = [
     { material: tree.bark.material, leaf: false },
-    { material: tree.foliage.core.material, leaf: false },
+    ...(tree.foliage.core ? [{ material: tree.foliage.core.material, leaf: false }] : []),
     { material: tree.foliage.material, leaf: true },
+    ...(tree.foliage.coconuts ? [{ material: tree.foliage.coconuts.material, leaf: true }] : []),
   ];
   return entries.map(({ material, leaf }) => ({
     material,
@@ -423,6 +424,10 @@ function snapshotViewMaterials(tree) {
     normalMap: 'normalMap' in material ? material.normalMap : null,
     vertexColors: material.vertexColors,
     wireframe: material.wireframe,
+    // Palm fronds carry a green emissive lift. Preview shading must clear it,
+    // or Gray still reads green.
+    emissive: material.emissive ? material.emissive.clone() : null,
+    emissiveIntensity: 'emissiveIntensity' in material ? material.emissiveIntensity : null,
   }));
 }
 
@@ -461,6 +466,8 @@ function applyView(tree) {
       material.vertexColors = record.vertexColors;
       material.needsUpdate = true;
     }
+    if (record.emissive && material.emissive) material.emissive.copy(record.emissive);
+    if (record.emissiveIntensity !== null) material.emissiveIntensity = record.emissiveIntensity;
     material.wireframe = record.wireframe;
   }
 
@@ -471,6 +478,8 @@ function applyView(tree) {
       const material = record.material;
       material.color.copy(tint);
       material.wireframe = wire;
+      if (record.emissive && material.emissive) material.emissive.setRGB(0, 0, 0);
+      if (record.emissiveIntensity !== null) material.emissiveIntensity = 0;
       if (record.leaf) {
         // The leaf map stays for its alpha cutout and grayscale shading.
         material.vertexColors = false;
@@ -484,7 +493,7 @@ function applyView(tree) {
   }
 
   tree.foliage.mesh.visible = !view.hideLeaves;
-  tree.foliage.core.mesh.visible = !view.hideLeaves;
+  if (tree.foliage.core) tree.foliage.core.mesh.visible = !view.hideLeaves;
   const showVoxels = Boolean(
     state.params.voxelize && state.params.voxelPreview && tree.bark.voxelMesh,
   );
@@ -960,7 +969,8 @@ async function renderPresetThumbnail(preset) {
     tree.bounds.getBoundingSphere(lab.sphere);
     const vFov = THREE.MathUtils.degToRad(lab.camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * lab.camera.aspect);
-    const distance = (lab.sphere.radius / Math.sin(Math.min(vFov, hFov) / 2)) * 1.1;
+    const distance = (lab.sphere.radius / Math.sin(Math.min(vFov, hFov) / 2))
+      * (preset.params.species === 'palm' ? 0.86 : 1.1);
     lab.camera.position.copy(lab.sphere.center).addScaledVector(lab.direction, distance);
     lab.camera.lookAt(
       lab.sphere.center.x,

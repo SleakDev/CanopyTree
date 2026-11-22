@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng, hashString } from '../rng.js';
 import { createNoise } from '../noise.js';
+import { createPalmFronds } from './fronds.js';
 
 const TAU = Math.PI * 2;
 const LEAF_LENGTH = 0.52;
@@ -475,7 +476,37 @@ function createFollicleMaterial(params, uniforms, map) {
   return leafMaterial;
 }
 
+/**
+ * Palms bypass the instanced leaf-card pipeline: their crown is a merged frond
+ * mesh plus a separate coconut mesh with its own brown material. The returned
+ * shape matches the broadleaf/conifer foliage object, with no core.
+ */
+function createPalmFoliage(params, skeleton, seed) {
+  const fronds = createPalmFronds({ params, skeleton, seed });
+  const group = new THREE.Group();
+  group.name = 'leaves';
+  group.add(fronds.mesh, fronds.coconuts.mesh);
+
+  return {
+    mesh: group,
+    meshes: [],
+    core: null,
+    coconuts: fronds.coconuts,
+    material: fronds.material,
+    texture: fronds.texture,
+    geometry: fronds.geometry,
+    vertices: fronds.vertices,
+    triangles: fronds.triangles,
+    uniforms: [fronds.wind],
+    leafCount: fronds.count,
+    rosetteCount: 0,
+    anchors: [],
+    foliageLabel: 'fronds',
+  };
+}
+
 export function createFoliage(params, skeleton, seed) {
+  if (skeleton.species === 'palm') return createPalmFoliage(params, skeleton, seed);
   const quality = QUALITY[params.quality] ?? QUALITY.high;
   const rng = new Rng(`${seed}:foliage`);
   const noise = createNoise(`${seed}:foliage-noise`);

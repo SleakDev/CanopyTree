@@ -239,16 +239,151 @@ function createBarkTexture(seed) {
   return texture;
 }
 
+/**
+ * Palm bark detail: a seamless fine-grain tile rather than the old painted
+ * ring texture. Leaf scars stay in the geometry; this map adds vertical fibre,
+ * small cracks, lenticels, and tonal mottling, and tiles exactly twice around
+ * the trunk so the wrap has no painted seam.
+ */
+function createPalmBarkTexture(seed) {
+  const width = 512;
+  const height = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const rng = new Rng(`${seed}:palm-bark-detail`);
+
+  ctx.fillStyle = '#e8dcc9';
+  ctx.fillRect(0, 0, width, height);
+
+  // Broad tonal mottling, painted at x and both wrap copies.
+  for (let i = 0; i < 70; i++) {
+    const x = rng.range(0, width);
+    const y = rng.range(0, height);
+    const r = rng.range(40, 180);
+    const dark = rng.chance(0.58);
+    for (const offset of [-width, 0, width]) {
+      const gradient = ctx.createRadialGradient(x + offset, y, 0, x + offset, y, r);
+      gradient.addColorStop(0, dark ? 'rgba(62,46,33,0.055)' : 'rgba(255,249,238,0.05)');
+      gradient.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(x + offset - r, y - r, r * 2, r * 2);
+    }
+  }
+
+  // Long vertical fibres, repeated across the wrap.
+  for (let i = 0; i < 240; i++) {
+    const x = rng.range(-20, width + 20);
+    const y = rng.range(-80, height + 80);
+    const length = rng.range(70, 420);
+    const lineWidth = rng.range(0.6, 3.0);
+    const dark = rng.chance(0.62);
+    const alpha = rng.range(0.04, dark ? 0.24 : 0.16);
+    const drift = rng.range(-12, 12);
+    for (const offset of [-width, 0, width]) {
+      ctx.beginPath();
+      ctx.moveTo(x + offset, y);
+      ctx.bezierCurveTo(
+        x + offset + drift * 0.4,
+        y + length * 0.3,
+        x + offset - drift * 0.3,
+        y + length * 0.7,
+        x + offset + drift,
+        y + length,
+      );
+      ctx.strokeStyle = dark ? `rgba(46,34,25,${alpha})` : `rgba(255,249,238,${alpha})`;
+      ctx.lineWidth = lineWidth;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+  }
+
+  // Short cracks and broken ridges.
+  for (let i = 0; i < 90; i++) {
+    const x = rng.range(0, width);
+    const y = rng.range(0, height);
+    const length = rng.range(18, 110);
+    for (const offset of [-width, 0, width]) {
+      ctx.beginPath();
+      ctx.moveTo(x + offset, y);
+      ctx.bezierCurveTo(
+        x + offset + rng.range(-7, 7),
+        y + length * 0.35,
+        x + offset + rng.range(-10, 10),
+        y + length * 0.7,
+        x + offset + rng.range(-5, 5),
+        y + length,
+      );
+      ctx.strokeStyle = `rgba(40,29,21,${rng.range(0.08, 0.24)})`;
+      ctx.lineWidth = rng.range(0.5, 1.5);
+      ctx.stroke();
+    }
+  }
+
+  // Small lenticels / scar flecks; no regular rows, unlike the old ring map.
+  for (let i = 0; i < 120; i++) {
+    const x = rng.range(0, width);
+    const y = rng.range(0, height);
+    const w = rng.range(2, 11);
+    const h = rng.range(0.8, 2.2);
+    const alpha = rng.range(0.06, 0.18);
+    for (const offset of [-width, 0, width]) {
+      ctx.fillStyle = rng.chance(0.7)
+        ? `rgba(48,35,25,${alpha})`
+        : `rgba(255,247,232,${alpha})`;
+      ctx.fillRect(x + offset, y, w, h);
+    }
+  }
+
+  // Fine grain.
+  const image = ctx.getImageData(0, 0, width, height);
+  const data = image.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const grain = (rng.float() - 0.5) * 10;
+    data[i] = clamp(data[i] + grain, 0, 255);
+    data[i + 1] = clamp(data[i + 1] + grain, 0, 255);
+    data[i + 2] = clamp(data[i + 2] + grain, 0, 255);
+  }
+
+  // Force the last few columns to match the first ones. The texture repeats
+  // exactly twice around the trunk, so this closes the UV seam.
+  const edge = 6;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < edge; x++) {
+      const from = (y * width + x) * 4;
+      const to = (y * width + (width - edge + x)) * 4;
+      data[to] = data[from];
+      data[to + 1] = data[from + 1];
+      data[to + 2] = data[from + 2];
+      data[to + 3] = data[from + 3];
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.MirroredRepeatWrapping;
+  texture.anisotropy = 8;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 /** Hand-built trunk so the buttress lobes stay locked to world-space angles. */
-function createTrunkGeometry(params, trunk, noise, seedPhase) {
-  const radialSegments = 40;
-  const rings = 96;
+function createTrunkGeometry(params, trunk, noise, seedPhase, { palm = false } = {}) {
+  // Palms share this trunk, root sleeve, and wind pipeline. They use a lighter
+  // mesh and replace the branching-tree furrows with broad horizontal bands,
+  // which is what keeps the reference's ringed palm column readable.
+  const radialSegments = palm ? 10 : 40;
+  const rings = palm ? 36 : 96;
   const curve = new THREE.CatmullRomCurve3(trunk.points, false, 'catmullrom', 0.45);
   const positions = [];
   const uvs = [];
   const colors = [];
   const indices = [];
   const ridgeCount = 9 + Math.round(params.barkRidge * 4);
+  const palmBandCount = 13.5;
 
   for (let i = 0; i <= rings; i++) {
     const t = i / rings;
@@ -265,22 +400,50 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
       const ridgeNoise = noise.fbm(Math.cos(theta) * 1.9, center.y * 0.55, Math.sin(theta) * 1.9, 3);
       const ridgeWave = Math.sin(theta * ridgeCount + ridgeNoise * 4.5);
       const fineWave = Math.sin(theta * (ridgeCount * 2.3) + center.y * 0.8 + ridgeNoise * 6);
-      // Deep carved furrows: the grooves catch shadow and sell the bark even
-      // when the texture map is too small to see.
-      const ridgeFactor = params.barkRidge * (0.085 * ridgeWave + 0.028 * fineWave);
+      const palmPhase = center.y * palmBandCount + seedPhase * 0.8;
+      // Palm scar rings are irregular in the reference: spacing drifts, each
+      // band is tilted by its own amount, and some scars are deeper than
+      // others. Keep every term periodic in theta so the unwrapped seam still
+      // matches.
+      const palmWarp = noise.fbm(seedPhase * 0.27, center.y * 0.42, Math.cos(theta) * 0.55, 2) * 2.8
+        + noise.fbm(seedPhase * 0.11, center.y * 1.8, Math.sin(theta) * 0.5, 2) * 0.9;
+      const palmSlant = Math.cos(theta + seedPhase * 0.35) * 0.3
+        + noise.fbm(Math.cos(theta) * 1.4, center.y * 0.6, seedPhase * 0.7, 2) * 0.25;
+      const palmWave = Math.sin(palmPhase + palmWarp + palmSlant);
+      const palmBandDepth = 0.55 + 0.45
+        * (0.5 + 0.5 * noise.fbm(seedPhase * 0.35, center.y * 1.15, Math.cos(theta) * 0.5, 1));
+      const palmWobble = noise.fbm(Math.cos(theta) * 2.1, center.y * 0.65, Math.sin(theta) * 2.1, 2) * 0.008;
+      // Deep carved furrows for branching bark; irregular leaf scars for palms.
+      const ridgeFactor = palm
+        ? params.barkRidge * 0.22 * palmWave * palmBandDepth
+          + palmWobble * (0.35 + params.barkRidge * 1.6)
+        : params.barkRidge * (0.085 * ridgeWave + 0.028 * fineWave);
 
       const radial = radiusBase * (1 + ridgeFactor);
       const x = center.x + Math.cos(theta) * radial;
       const z = center.z + Math.sin(theta) * radial;
+      // The branching trees can take a little non-periodic surface noise
+      // because their bark texture hides the wrap. The untextured palm gets a
+      // clean column so its duplicated wrap column matches in all axes.
       const y =
         center.y +
-        noise.fbm(theta * 2.2, t * 5.5, seedPhase, 2) * 0.018 * (1 - t * 0.6) * surfaceNoise;
+        (palm ? 0 : noise.fbm(theta * 2.2, t * 5.5, seedPhase, 2) * 0.018 * (1 - t * 0.6) * surfaceNoise);
 
       positions.push(x, y, z);
-      uvs.push((j / radialSegments) * 2.4, center.y * 0.62 + ridgeNoise * 0.012);
+      uvs.push(
+        (j / radialSegments) * (palm ? 2 : 2.4),
+        center.y * (palm ? 0.12 : 0.62) + (palm ? 0 : ridgeNoise * 0.012),
+      );
 
-      const groove = ridgeWave * 0.5 + 0.5;
-      const shade = (0.58 + groove * 0.42 + 0.04 * fineWave) * ao;
+      const groove = palm ? palmWave * 0.5 + 0.5 : ridgeWave * 0.5 + 0.5;
+      // Darken the neck under the crown so the fronds and nuts sit in a soft,
+      // shadowed collar instead of on a bright cut top.
+      const topShade = palm
+        ? 0.86 + 0.14 * smoothstep(0.12, 0.95, trunk.fork.y - center.y)
+        : 1;
+      const shade = (palm
+        ? (0.6 + groove * 0.4) * ao
+        : (0.58 + groove * 0.42 + 0.04 * fineWave) * ao) * topShade;
       colors.push(shade, shade, shade);
     }
   }
@@ -289,22 +452,29 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
   // lid, so the primary limbs appear to grow out of solid wood.
   const domeRings = 4;
   const topRadius = interpolateRadius(trunk.radii, 1);
-  const domeHeight = topRadius * 0.3;
+  // Palms close into a taller, fuller dome: their crown sits directly on the
+  // wood, so a shallow cut lid would read as a sawn-off trunk.
+  const domeHeight = topRadius * (palm ? 0.55 : 0.3);
+  const domePower = palm ? 0.6 : 0.75;
   const topCenter = curve.getPoint(1);
   const topRingStart = positions.length / 3;
 
   for (let k = 1; k <= domeRings; k++) {
     const s = k / domeRings;
-    const domeRadius = topRadius * Math.pow(Math.cos((s * Math.PI) / 2), 0.75);
+    const domeRadius = topRadius * Math.pow(Math.cos((s * Math.PI) / 2), domePower);
     const domeY = topCenter.y + Math.sin((s * Math.PI) / 2) * domeHeight;
     for (let j = 0; j <= radialSegments; j++) {
       const theta = (j / radialSegments) * TAU;
       const ridgeNoise = noise.fbm(Math.cos(theta) * 1.9, topCenter.y * 0.55, Math.sin(theta) * 1.9, 3);
       const ridgeWave = Math.sin(theta * ridgeCount + ridgeNoise * 4.5);
-      const radial = domeRadius * (1 + params.barkRidge * 0.03 * ridgeWave);
+      const domeWave = Math.sin(domeY * palmBandCount + seedPhase * 0.8 + Math.cos(theta) * 0.12);
+      const radial = domeRadius * (1 + params.barkRidge * 0.03 * (palm ? domeWave : ridgeWave));
       positions.push(topCenter.x + Math.cos(theta) * radial, domeY, topCenter.z + Math.sin(theta) * radial);
-      uvs.push((j / radialSegments) * 2.4, domeY * 0.62 + ridgeNoise * 0.012);
-      const shade = (0.66 + (ridgeWave * 0.5 + 0.5) * 0.28) * 0.94;
+      uvs.push((j / radialSegments) * (palm ? 2 : 2.4), domeY * (palm ? 0.12 : 0.62) + (palm ? 0 : ridgeNoise * 0.012));
+      const groove = palm ? domeWave * 0.5 + 0.5 : ridgeWave * 0.5 + 0.5;
+      const shade = palm
+        ? (0.68 + groove * 0.3) * 0.8
+        : (0.66 + groove * 0.28) * 0.94;
       colors.push(shade, shade, shade);
     }
   }
@@ -362,6 +532,30 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
+
+  // The wrap column is duplicated for the textured species, so its two normals
+  // are computed from opposite sides of the seam. Average them for the
+  // untextured palm trunk or the join shows as a hard vertical line.
+  if (palm) {
+    const normal = geometry.getAttribute('normal');
+    const weld = (a, b) => {
+      const nx = (normal.getX(a) + normal.getX(b)) * 0.5;
+      const ny = (normal.getY(a) + normal.getY(b)) * 0.5;
+      const nz = (normal.getZ(a) + normal.getZ(b)) * 0.5;
+      const length = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+      normal.setXYZ(a, nx / length, ny / length, nz / length);
+      normal.setXYZ(b, nx / length, ny / length, nz / length);
+    };
+    for (let i = 0; i <= rings; i++) {
+      const a = i * stride;
+      weld(a, a + radialSegments);
+    }
+    for (let k = 0; k < domeRings; k++) {
+      const a = topRingStart + k * stride;
+      weld(a, a + radialSegments);
+    }
+    normal.needsUpdate = true;
+  }
   return geometry;
 }
 
@@ -476,6 +670,7 @@ function createBranchGeometry(branch, params, noise, seedPhase) {
  * of the trunk as one continuous surface instead of separate welded tubes.
  */
 function createRootSleeve(params, skeleton, noise, phase, rng) {
+  const palm = skeleton.species === 'palm';
   const trunk = skeleton.trunk;
   const base = trunk.points[0];
   const rootRng = rng.fork('roots');
@@ -497,8 +692,8 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
     const angle = (TAU * i - phase) / rootCount + rootRng.range(-0.16, 0.16) * (TAU / rootCount);
     const thick = params.trunkRadius * rootRng.range(0.38, 0.5) * flareScale;
     const reach = params.trunkRadius * rootRng.range(1.35, 1.65) * flareScale;
-    const ankle = (0.4 + params.trunkRadius * 0.35) * rootRng.range(0.82, 1.12);
-    const top = ankle + params.trunkRadius * rootRng.range(0.7, 1.0);
+    const ankle = (palm ? 0.32 : 0.4 + params.trunkRadius * 0.35) * rootRng.range(0.82, 1.12);
+    const top = ankle + params.trunkRadius * rootRng.range(palm ? 0.45 : 0.7, palm ? 0.75 : 1.0);
     maxReach = Math.max(maxReach, reach + thick * 0.6);
     maxThick = Math.max(maxThick, thick);
     const ca = Math.cos(angle);
@@ -530,7 +725,11 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
 
   const centerY = 0.35;
   const radius = THREE.MathUtils.clamp(Math.max(maxReach + 0.2, 0.9), 0.85, 1.5);
-  const blend = Math.max(0.12, params.trunkRadius * 0.62, maxThick * 1.15);
+  const blend = Math.max(
+    palm ? 0.34 : 0.12,
+    params.trunkRadius * (palm ? 0.85 : 0.62),
+    maxThick * (palm ? 1.35 : 1.15),
+  );
   const resolution = radius > 1.35 ? 88 : radius > 1.0 ? 72 : 64;
   const ridgeCount = 9 + Math.round(params.barkRidge * 4);
   const forkY = Math.max(0.001, trunk.fork.y);
@@ -553,11 +752,15 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
         }
         // Stay just under the trunk's groove line in the root zone, then dive
         // deeper near the top of the sleeve so its edge is completely hidden.
-        const depth = 0.006 + 0.05 * smoothstep(0.9, 1.35, wy);
+        // Palms need a deeper inset because their thin column exposes any
+        // marching-cubes collar left at the sleeve lip.
+        const depth = palm
+          ? 0.02 + 0.14 * smoothstep(0.35, 0.95, wy)
+          : 0.006 + 0.05 * smoothstep(0.9, 1.35, wy);
         let field = -(distance + depth);
         // Follow the trunk's carved ridges, so the overlap disappears into the
         // same furrows instead of reading as a clean horizontal boundary.
-        if (Math.abs(distance + depth) < 0.12) {
+        if (!palm && Math.abs(distance + depth) < 0.12) {
           const theta = Math.atan2(wz - base.z, wx - base.x);
           const radiusBase = interpolateRadius(trunk.radii, clamp(wy / forkY, 0, 1));
           const ridgeNoise = noise.fbm(Math.cos(theta) * 1.9, wy * 0.55, Math.sin(theta) * 1.9, 3);
@@ -605,15 +808,17 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
 
     const theta = Math.atan2(z - base.z, x - base.x);
     const u = (((theta / TAU) % 1) + 1) % 1;
-    uvs[i * 2] = u * 2.4;
-    uvs[i * 2 + 1] = y * 0.62;
+    uvs[i * 2] = u * (palm ? 2 : 2.4);
+    uvs[i * 2 + 1] = y * (palm ? 0.12 : 0.62);
 
     const ridgeNoise = noise.fbm(Math.cos(theta) * 1.9, y * 0.55, Math.sin(theta) * 1.9, 3);
     const ridgeWave = Math.sin(theta * ridgeCount + ridgeNoise * 4.5);
     const fineWave = Math.sin(theta * (ridgeCount * 2.3) + y * 0.8 + ridgeNoise * 6);
     const groove = ridgeWave * 0.5 + 0.5;
     const ao = 0.76 + 0.24 * smoothstep(0, 1.5, y);
-    const shade = (0.58 + groove * 0.42 + 0.04 * fineWave) * ao;
+    const shade = palm
+      ? clamp(0.68 + 0.28 * smoothstep(0, 1.2, y), 0.66, 1) * ao
+      : (0.58 + groove * 0.42 + 0.04 * fineWave) * ao;
     colors[o] = shade;
     colors[o + 1] = shade;
     colors[o + 2] = shade;
@@ -896,7 +1101,10 @@ export async function createBarkMesh(params, skeleton, seed) {
   const rng = new Rng(`${seed}:bark`);
   const noise = createNoise(`${seed}:bark-noise`);
   const phase = rng.range(0, TAU);
-  const coreParts = [createTrunkGeometry(params, skeleton.trunk, noise, phase)];
+  const trunkGeometry = createTrunkGeometry(params, skeleton.trunk, noise, phase, {
+    palm: skeleton.species === 'palm',
+  });
+  const coreParts = [trunkGeometry];
   const tipParts = [];
   const voxelDepth = params.voxelize ? Math.max(0, Math.round(params.voxelDepth)) : Infinity;
 
@@ -908,7 +1116,8 @@ export async function createBarkMesh(params, skeleton, seed) {
   }
 
   // The base is one smooth implicit union of the trunk and root toes, so the
-  // buttresses grow seamlessly out of the trunk.
+  // buttresses grow seamlessly out of the trunk. Palms use the same sleeve with
+  // a deeper inset and larger flare so the collar stays under the thin column.
   const rootSleeve = createRootSleeve(params, skeleton, noise, phase, rng);
   if (rootSleeve) coreParts.push(rootSleeve);
 
@@ -958,17 +1167,22 @@ export async function createBarkMesh(params, skeleton, seed) {
     finalGeometry = clipped;
   }
 
-  const map = createBarkTexture(seed);
+  const palm = skeleton.species === 'palm';
+  const map = palm ? createPalmBarkTexture(seed) : createBarkTexture(seed);
   const bumpMap = map.clone();
   bumpMap.colorSpace = THREE.NoColorSpace;
   bumpMap.needsUpdate = true;
 
-  const barkColor = new THREE.Color().setHSL(
-    (33 - params.barkTone * 4) / 360,
-    0.52 + params.barkTone * 0.16,
-    0.55 + params.barkTone * 0.15,
-    THREE.SRGBColorSpace,
-  );
+  // The palm map is seamless fine bark grain; the leaf-scar bands stay in the
+  // geometry and vertex colors, so the old painted ring texture is gone.
+  const barkColor = palm
+    ? new THREE.Color('#d09052')
+    : new THREE.Color().setHSL(
+      (33 - params.barkTone * 4) / 360,
+      0.52 + params.barkTone * 0.16,
+      0.55 + params.barkTone * 0.15,
+      THREE.SRGBColorSpace,
+    );
 
   // The bend field goes on the final geometry, after clipping, merging, and the
   // optional voxel remesh, so every wood surface uses the same weight curve.
@@ -978,7 +1192,7 @@ export async function createBarkMesh(params, skeleton, seed) {
     color: barkColor,
     map,
     bumpMap,
-    bumpScale: 0.1,
+    bumpScale: palm ? 0.07 : 0.1,
     roughness: 0.82,
     metalness: 0,
     vertexColors: true,

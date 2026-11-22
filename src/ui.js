@@ -121,7 +121,7 @@ export function createUI(options) {
   let uiHidden = false;
   let lastStats = null;
   let hintTimer = null;
-  let stats = { leaves: 0, rosettes: 0, branches: 0, ms: 0 };
+  let stats = { leaves: 0, rosettes: 0, branches: 0, ms: 0, foliageLabel: 'leaves' };
   const themeSwatchUpdates = [];
   let theme = 'light';
   try {
@@ -1168,7 +1168,10 @@ export function createUI(options) {
         summary.innerHTML = `<span>Output</span><strong>${numberFormat.format(width)} × ${numberFormat.format(height)} px${framing === 'center' ? ' · centered' : ''}</strong>`;
       } else {
         const windLabel = windAnimation ? 'animated 12 s loop' : 'static pose';
-        summary.innerHTML = `<span>Model</span><strong>${numberFormat.format(stats.leaves)} leaves · ${numberFormat.format(stats.branches)} limbs · ${windLabel}</strong>`;
+        const branchLabel = stats.foliageLabel === 'fronds'
+          ? 'single trunk'
+          : `${numberFormat.format(stats.branches)} limbs`;
+        summary.innerHTML = `<span>Model</span><strong>${numberFormat.format(stats.leaves)} ${stats.foliageLabel ?? 'leaves'} · ${branchLabel} · ${windLabel}</strong>`;
       }
     };
 
@@ -1541,7 +1544,7 @@ export function createUI(options) {
   }
 
   function renderStats(nextStats) {
-    dom.stats.textContent = `${numberFormat.format(nextStats.leaves)} leaves`;
+    dom.stats.textContent = `${numberFormat.format(nextStats.leaves)} ${nextStats.foliageLabel ?? 'leaves'}`;
     dom.time.textContent = `${Math.round(nextStats.ms)} ms`;
   }
 

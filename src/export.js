@@ -257,17 +257,34 @@ export async function exportTreeGLB(tree, options = {}) {
   group.add(barkMesh);
   if (animated) skinned.push(barkMesh);
 
-  const leafGeometry = bakeLeafMeshes(tree.foliage.meshes);
+  const instancedLeaves = Array.isArray(tree.foliage.meshes) && tree.foliage.meshes.length > 0;
+  const leafGeometry = instancedLeaves
+    ? bakeLeafMeshes(tree.foliage.meshes)
+    : tree.foliage.geometry.clone();
+  if (!instancedLeaves) leafGeometry.deleteAttribute('bend');
   if (animated) applySkinWeights(leafGeometry, height);
-  const leafMaterial = new THREE.MeshStandardMaterial({
-    name: 'Leaves',
-    map: tree.foliage.texture,
-    alphaTest: 0.45,
-    vertexColors: true,
-    side: THREE.DoubleSide,
-    roughness: 0.58,
-    metalness: 0,
-  });
+  let leafMaterial;
+  if (instancedLeaves) {
+    leafMaterial = new THREE.MeshStandardMaterial({
+      name: 'Leaves',
+      map: tree.foliage.texture,
+      alphaTest: 0.45,
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      roughness: 0.58,
+      metalness: 0,
+    });
+  } else {
+    leafMaterial = new THREE.MeshStandardMaterial({
+      name: 'Fronds',
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      roughness: 0.85,
+      metalness: 0,
+      emissive: new THREE.Color('#2a4f1a'),
+      emissiveIntensity: 0.45,
+    });
+  }
   const leafMesh = animated
     ? new THREE.SkinnedMesh(leafGeometry, leafMaterial)
     : new THREE.Mesh(leafGeometry, leafMaterial);
@@ -275,20 +292,46 @@ export async function exportTreeGLB(tree, options = {}) {
   group.add(leafMesh);
   if (animated) skinned.push(leafMesh);
 
-  const coreMaterial = tree.foliage.core.material.clone();
-  coreMaterial.name = 'CanopyCore';
-  restoreAuthored(coreMaterial, authoredFor(tree.foliage.core.material));
-  const coreGeometry = animated ? tree.foliage.core.mesh.geometry.clone() : tree.foliage.core.mesh.geometry;
-  if (animated) {
-    applySkinWeights(coreGeometry, height);
-    cloned.push(coreGeometry);
+  let coreMaterial = null;
+  let coreGeometry = null;
+  if (tree.foliage.core) {
+    coreMaterial = tree.foliage.core.material.clone();
+    coreMaterial.name = 'CanopyCore';
+    restoreAuthored(coreMaterial, authoredFor(tree.foliage.core.material));
+    coreGeometry = animated ? tree.foliage.core.mesh.geometry.clone() : tree.foliage.core.mesh.geometry;
+    if (animated) {
+      applySkinWeights(coreGeometry, height);
+      cloned.push(coreGeometry);
+    }
+    const coreMesh = animated
+      ? new THREE.SkinnedMesh(coreGeometry, coreMaterial)
+      : new THREE.Mesh(coreGeometry, coreMaterial);
+    coreMesh.name = 'CanopyCore';
+    group.add(coreMesh);
+    if (animated) skinned.push(coreMesh);
   }
-  const coreMesh = animated
-    ? new THREE.SkinnedMesh(coreGeometry, coreMaterial)
-    : new THREE.Mesh(coreGeometry, coreMaterial);
-  coreMesh.name = 'CanopyCore';
-  group.add(coreMesh);
-  if (animated) skinned.push(coreMesh);
+
+  let coconutMaterial = null;
+  if (tree.foliage.coconuts) {
+    const coconutGeometry = tree.foliage.coconuts.geometry.clone();
+    coconutGeometry.deleteAttribute('bend');
+    if (animated) applySkinWeights(coconutGeometry, height);
+    cloned.push(coconutGeometry);
+    coconutMaterial = new THREE.MeshStandardMaterial({
+      name: 'Coconuts',
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0,
+      emissive: new THREE.Color('#3a2412'),
+      emissiveIntensity: 0.26,
+    });
+    const coconutMesh = animated
+      ? new THREE.SkinnedMesh(coconutGeometry, coconutMaterial)
+      : new THREE.Mesh(coconutGeometry, coconutMaterial);
+    coconutMesh.name = 'Coconuts';
+    group.add(coconutMesh);
+    if (animated) skinned.push(coconutMesh);
+  }
 
   if (animated) {
     group.updateMatrixWorld(true);
@@ -314,7 +357,8 @@ export async function exportTreeGLB(tree, options = {}) {
   } finally {
     leafGeometry.dispose();
     leafMaterial.dispose();
-    coreMaterial.dispose();
+    coreMaterial?.dispose();
+    coconutMaterial?.dispose();
     barkMaterial.dispose();
     for (const geometry of cloned) geometry.dispose();
   }
