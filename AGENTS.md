@@ -55,7 +55,6 @@ index.html
             ├─ bark.js      bark geometry, fork/root sleeves, ground clip, texture, wind
             ├─ voxelize.js  optional voxel remesh + diagnostic voxel shell
             ├─ foliage.js   leaf/needle anchors, textures, colors, wind, core
-            ├─ fronds.js    palm crown: merged low-poly fronds, coconuts, wind
             └─ generate.js  assembly, stats, bounds, disposal
 ```
 
@@ -105,8 +104,8 @@ round-trips through presets and share links.
 
 ### 2a. Species are structural, and every one keeps the skeleton contract
 
-`state.params.species` is a normal `options` parameter (`broadleaf`, `conifer`, `palm`,
-and future families) and is **not** scene-only: changing it rebuilds the tree. It travels
+`state.params.species` is a normal `options` parameter (`broadleaf`, `conifer`, and
+future families) and is **not** scene-only: changing it rebuilds the tree. It travels
 through presets, share links, and saved looks like any other value, and a missing value
 normalizes to `broadleaf`.
 
@@ -135,27 +134,6 @@ same skeleton shape so bark, voxel, wind, PNG, and GLB keep working unchanged:
   cards: a V-folded strap with a lengthwise arc. Keep `position`, `normal`, `uv`, and
   `color` attributes on any new blade mesh so instancing, vertex tinting, the wind
   shader, and GLB baking keep working.
-- Palm is the exception to instanced foliage: `branches` and `tips` are empty,
-  `foliage.core` is `null`, and `foliage.meshes` is empty. The crown is a merged frond
-  mesh (`fronds.js`) with no material map, exposed as `foliage.geometry`, plus a separate
-  `foliage.coconuts` mesh/material for a prominent five-coconut bunch at the crown front.
-  The dark crown centre is a rosette of short spear leaves, not a flat plate. The palm
-  crown sits directly on a closed, rounded bark dome; there is no separate green
-  crownshaft, so the trunk reads as one continuous column into the crown. Assembly and
-  export must handle both; `export.js` writes a `Coconuts` node, and `main.js` includes
-  the coconut material in view-mode snapshots. Preserve per-part normals: smooth fronds
-  and coconuts, faceted calyxes.
-- Palm wood reuses `createTrunkGeometry` at a lighter 10×36 resolution with irregular
-  band bulges. It uses the same `createRootSleeve`, but with a deeper palm inset and a
-  larger flare so the rounded buttress toes stay seamless on the thin column. The palm
-  trunk uses a seamless fine-grain detail map, tiled exactly twice around the column
-  with wrap-copied edge columns and `RepeatWrapping`, plus a bump map for fibre, cracks,
-  and lenticels; the leaf-scar bands stay geometric and vertex-colored. The warm orange
-  material carries the tone, the duplicated wrap normals are welded, and the palm-only
-  vertical surface noise is removed so the seam is invisible. The shared Catmull-Rom
-  curve, clipping, voxel path, and wind shader apply; the palm wood uses smooth normals.
-- Stats carry `foliageLabel` (`leaves` or `fronds`); UI counters and the export summary
-  read it instead of hard-coding “leaves”.
 - The conifer core is a wide dark cone from 30% height to just under the apex. It
   exists to block sight lines through tier gaps; keep it wider than the inner ring
   (about 60% of the cone radius) or the canopy reads as see-through.
@@ -419,8 +397,8 @@ format changes.
 1. Add an entry to `PRESET_OVERRIDES` with `species`, `name`, `blurb`, `seed`, `tone`,
    and `values` (only overrides of `DEFAULTS`).
 2. Keep the order in mind; chips filter the rail by species, and `1`–`9` map to
-   positions **within the active species** (fifteen built-ins today: eight broadleaf,
-   five conifer, two palm).
+   positions **within the active species** (thirteen built-ins today: eight broadleaf,
+   five conifer).
 3. Add its image path to `PRESET_THUMBNAILS` in `src/state.js`, then render the art with
    `__canopy.thumbnailData()` and save the result under `public/thumbs/<version>/`.
    Built-ins never generate thumbnails at runtime; only imported looks without art
@@ -474,14 +452,12 @@ Run before finishing any non-trivial change:
     preset, and saved look. Number keys stay inside the active family.
 14. A conifer builds with no fork sleeve, keeps its whorls on the leader, voxelizes,
     sways, and exports static + animated without errors.
-15. A palm builds a bare ringed trunk with a merged frond crown, reports “fronds”, has
-    no canopy core, sways, voxelizes, and exports static + animated.
-16. **Wind animation** off produces a static GLB with no skin or animation; on produces
+15. **Wind animation** off produces a static GLB with no skin or animation; on produces
     one 12 s `Wind` clip and skinned meshes, and it loads back through `GLTFLoader`.
     The base must stay planted and the crown must actually move.
-17. At `Wind = 1`, orbit the tree: the trunk and limbs sway subtly with the canopy, no
+16. At `Wind = 1`, orbit the tree: the trunk and limbs sway subtly with the canopy, no
     cracks at the fork, and no visible gap between twigs and leaves.
-18. Light/dark themes both read correctly, including canvas backdrop.
+17. Light/dark themes both read correctly, including canvas backdrop.
 
 ## Dev hooks
 
