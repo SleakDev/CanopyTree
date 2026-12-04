@@ -130,6 +130,8 @@ to `127.0.0.1:5173`.
 | `S` | New random seed |
 | `F` | Frame the tree |
 | `H` | Hide / show the interface |
+| `N` | Expand / collapse the customize panel |
+| `M` | Expand / collapse the Looks rail |
 | `T` | Toggle turntable |
 | `1`–`9` | Switch presets within the active species |
 | `E` | Open export |

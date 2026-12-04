@@ -799,6 +799,19 @@ export function createUI(options) {
     window.dispatchEvent(new Event('canopytree:layout'));
   }
 
+  function toggleLooksRail() {
+    // M is also the way back from the hidden-interface mode: reveal the chrome
+    // and expand the rail instead of collapsing something the user cannot see.
+    if (uiHidden) {
+      setUIHidden(false);
+      setLooksCollapsed(false);
+      dom.looksCollapse?.focus({ preventScroll: true });
+      return;
+    }
+    setLooksCollapsed(!looksCollapsed);
+    dom.looksCollapse?.focus({ preventScroll: true });
+  }
+
   function setPanelCollapsed(collapsed) {
     if (!sidePanelQuery.matches) {
       if (collapsed) closeMobilePanel();
@@ -815,6 +828,24 @@ export function createUI(options) {
       requestAnimationFrame(() => dom.panelClose.focus({ preventScroll: true }));
     } else {
       requestAnimationFrame(() => dom.tuneFab.focus({ preventScroll: true }));
+    }
+  }
+
+  function togglePanel() {
+    // N is also the way back from the hidden-interface mode: show the chrome
+    // and open the panel instead of toggling a panel the user cannot see.
+    if (uiHidden) {
+      setUIHidden(false);
+      if (sidePanelQuery.matches) setPanelCollapsed(false);
+      else openMobilePanel();
+      return;
+    }
+    if (sidePanelQuery.matches) {
+      setPanelCollapsed(!document.body.classList.contains('panel-collapsed'));
+    } else if (document.body.classList.contains('panel-open')) {
+      closeMobilePanel();
+    } else {
+      openMobilePanel();
     }
   }
 
@@ -980,6 +1011,8 @@ export function createUI(options) {
       ['New seed', ['S']],
       ['Frame the tree', ['F']],
       ['Hide the interface', ['H']],
+      ['Customize panel', ['N']],
+      ['Looks rail', ['M']],
       ['Hide leaves', ['L']],
       ['Hide branches', ['B']],
       ['Gray shading', ['G']],
@@ -1602,6 +1635,10 @@ export function createUI(options) {
       frameHandler?.();
     } else if (key === 'h') {
       setUIHidden(!uiHidden);
+    } else if (key === 'n') {
+      togglePanel();
+    } else if (key === 'm') {
+      toggleLooksRail();
     } else if (key === 't') {
       autoRotate = !autoRotate;
       onToggleTurntable?.(autoRotate);

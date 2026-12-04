@@ -298,6 +298,10 @@ do not reintroduce viewport-dependent output.
 - Pressing **H** hides the top bar, the customize panel, the Looks rail, and the view
   controls behind an opacity rule. Do not reintroduce entrance animations with
   `fill-mode: both` on those elements: the fill would pin opacity at 1 and break H.
+- Pressing **N** expands or collapses the customize panel; on phones it opens or closes
+  the bottom sheet, and from the H-hidden state it reveals the UI with the panel open.
+- Pressing **M** expands or collapses the bottom Looks rail. From the H-hidden state it
+  reveals the UI with the rail expanded.
 - The side panel's bottom edge is driven by `--looks-height`, published from
   `main.js` and kept fresh by a `ResizeObserver` on `#looks`. The Looks rail grows
   when species chips appear or new categories are added; never hard-code a panel
