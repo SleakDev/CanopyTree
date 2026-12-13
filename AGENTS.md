@@ -414,8 +414,8 @@ format changes.
 1. Add an entry to `PRESET_OVERRIDES` with `species`, `name`, `blurb`, `seed`, `tone`,
    and `values` (only overrides of `DEFAULTS`).
 2. Keep the order in mind; chips filter the rail by species, and `1`–`9` map to
-   positions **within the active species** (sixteen built-ins today: eight broadleaf,
-   five conifer, three willow).
+   positions **within the active species** (nineteen built-ins today: eight broadleaf,
+   five conifer, six willow).
 3. Add its image path to `PRESET_THUMBNAILS` in `src/state.js`, then render the art with
    `__canopy.thumbnailData()` and save the result under `public/thumbs/<version>/`.
    Built-ins never generate thumbnails at runtime; only imported looks without art

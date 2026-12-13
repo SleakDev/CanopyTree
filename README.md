@@ -22,10 +22,11 @@ and the preset rail along the bottom.*
   whorled needles, or a twisted trunk under weeping umbrellas of hanging leaf chains.
   Species chips above the Looks rail switch families, and the rail filters to that
   family's looks.
-- **Sixteen presets** — eight broadleaf looks (Reference Oak, Silver Maple, Lush
+- **Nineteen presets** — eight broadleaf looks (Reference Oak, Silver Maple, Lush
   Broadleaf, Young Sapling, Windblown, Bonsai, Autumn, Cherry Blossom), five conifers
-  (Silver Spruce, Blue Fir, Alpine Fir, Golden Spruce, Cedar Spire), and three willows
-  (Weeping Willow, Golden Willow, Willow Sapling), each with its own seed and palette.
+  (Silver Spruce, Blue Fir, Alpine Fir, Golden Spruce, Cedar Spire), and six willows
+  (Weeping Willow, Golden Willow, Willow Sapling, Riverbank Willow, Old Grove Willow,
+  Copper Willow), each with its own seed and palette.
   Preset cards use pre-rendered thumbnails, so the first load only grows the tree on
   stage.
 - **Instanced foliage** — thousands of individually curved, textured leaf cards arranged
