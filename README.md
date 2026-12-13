@@ -17,15 +17,17 @@ and the preset rail along the bottom.*
 - **Seeded & deterministic** — the same seed + parameters always produce the same tree.
 - **Live controls** — trunk, limbs, crown, leaves, and scene sliders rebuild the tree
   in place (typically 60–160 ms).
-- **Two tree families** — Broadleaf and Conifer, each with its own skeleton and
-  foliage: a forking trunk under rounded leaf masses, or a straight leader hung with
-  whorled needles. Species chips above the Looks rail switch families, and the rail
-  filters to that family's looks.
-- **Thirteen presets** — eight broadleaf looks (Reference Oak, Silver Maple, Lush
-  Broadleaf, Young Sapling, Windblown, Bonsai, Autumn, Cherry Blossom) and five conifers
-  (Silver Spruce, Blue Fir, Alpine Fir, Golden Spruce, Cedar Spire), each with its own
-  seed and palette. Preset cards use pre-rendered thumbnails, so the first load only
-  grows the tree on stage.
+- **Three tree families** — Broadleaf, Conifer, and Willow, each with its own skeleton
+  and foliage: a forking trunk under rounded leaf masses, a straight leader hung with
+  whorled needles, or a twisted trunk under weeping umbrellas of hanging leaf chains.
+  Species chips above the Looks rail switch families, and the rail filters to that
+  family's looks.
+- **Sixteen presets** — eight broadleaf looks (Reference Oak, Silver Maple, Lush
+  Broadleaf, Young Sapling, Windblown, Bonsai, Autumn, Cherry Blossom), five conifers
+  (Silver Spruce, Blue Fir, Alpine Fir, Golden Spruce, Cedar Spire), and three willows
+  (Weeping Willow, Golden Willow, Willow Sapling), each with its own seed and palette.
+  Preset cards use pre-rendered thumbnails, so the first load only grows the tree on
+  stage.
 - **Instanced foliage** — thousands of individually curved, textured leaf cards arranged
   in rosettes, with per-leaf color variation, a wind shader, and quality-based LOD.
   The same wind drives a slow cantilever sway across the trunk and limbs, so the wood
@@ -82,7 +84,7 @@ to `127.0.0.1:5173`.
   receives each effect; the rest keep the untouched blade shape.
 - **Presets** — pick a species chip above the bottom rail, then a look (or keys
   `1`–`9` within the active family). **Surprise me** rolls a new seed inside that same
-  species, so a conifer slot stays a conifer. Parameters can then be tuned freely.
+  species, so a willow slot stays a willow. Parameters can then be tuned freely.
 - **Save / import** — **Save** sits at the right of the species chip row and stores the
   current seed, shape, foliage, and scene as a named look in this browser. Saved looks
   sit after the built-ins, can be deleted from their card, and can be downloaded as
@@ -169,6 +171,13 @@ The pipeline lives in `src/tree/` and is intentionally separated into stages:
    **Branch depth** (6–14), branches per whorl from **Main limbs**, and each whorl is
    offset by the golden angle so rings never line up. Lower whorls grow side sprays;
    the crown is a cone envelope with no clusters and no fork sleeve.
+   Willow reuses the broadleaf trunk but adds a seeded S-bend through the middle so
+   it reads as an old waterside tree. Instead of round crown masses it grows a central
+   umbrella plus a staggered ring of high and low side umbrellas. The lower umbrellas
+   trail the longest curtains. In the Weeping Willow preset, two tapered boughs sweep
+   outward at different trunk heights, then fork into smaller limbs that rise into
+   the higher crowns. **Main limbs** sets how many side boughs grow from the upper
+   trunk. Willow bark has broad carved grooves, a recessed knot, and tapered roots.
 
 3. **Bark** (`src/tree/bark.js`)
    A hand-built 40×96 trunk mesh keeps buttress lobes locked to world-space angles.
@@ -239,6 +248,13 @@ The pipeline lives in `src/tree/` and is intentionally separated into stages:
    ring shape, and the occasional missing bough, so the tree stops reading as a
    perfectly stacked cone. A dark inner cone fills the space behind the boughs, so gaps
    between tiers read as shaded foliage instead of see-through holes.
+
+   Each willow strand is one connected sculpted blade. It sweeps over the dome's
+   shoulder and hangs to a single tip, with deeply cut, staggered lobes and a raised
+   midrib built into the same surface. Shorter blades overlap near the crest; longer ones
+   form the curtain; strands hang farther on the outside, leaving the fork visible.
+   **Leaf masses** sets umbrella count, **Leaf density** sets strand count,
+   **Droop** sets curtain length, and **Leaf size** controls blade width.
 
 5. **Assembly** (`src/tree/generate.js`)
    Bark, core, and instanced leaves are grouped, bounded, and measured. Every rebuild
@@ -318,7 +334,8 @@ src/
 ## Performance
 
 - Default preset builds in roughly 60–160 ms and renders ~4,000–6,000 leaves; conifers
-  sit around 10,000 sculpted blades (300–450 ms).
+  sit around 10,000 sculpted blades (300–450 ms). Willow presets use fewer, larger
+  blades, with each sculpted strand counted once.
 - Foliage uses `InstancedMesh` with `frustumCulled` disabled because the instance
   bounds are large. It is one draw call normally, and up to four when curl/fold
   coverage splits the crown into shape variants.

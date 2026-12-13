@@ -147,7 +147,7 @@ function clipGeometryToGround(geometry, groundY) {
 }
 
 /** A neutral, grayscale bark texture tinted by the material color. */
-function createBarkTexture(seed) {
+function createBarkTexture(seed, willow = false) {
   const width = 512;
   const height = 1024;
   const canvas = document.createElement('canvas');
@@ -227,6 +227,11 @@ function createBarkTexture(seed) {
     data[i + 2] = clamp(data[i + 2] + grain, 0, 255);
   }
   ctx.putImageData(image, 0, 0);
+  if (willow) {
+    // Let the sculpted grain carry the contrast in the smoother willow bark.
+    ctx.fillStyle = 'rgba(247,229,205,0.58)';
+    ctx.fillRect(0, 0, width, height);
+  }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -241,7 +246,8 @@ function createBarkTexture(seed) {
 
 /** Hand-built trunk so the buttress lobes stay locked to world-space angles. */
 function createTrunkGeometry(params, trunk, noise, seedPhase) {
-  const radialSegments = 40;
+  const willow = params.species === 'willow';
+  const radialSegments = willow ? 64 : 40;
   const rings = 96;
   const curve = new THREE.CatmullRomCurve3(trunk.points, false, 'catmullrom', 0.45);
   const positions = [];
@@ -249,6 +255,7 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
   const colors = [];
   const indices = [];
   const ridgeCount = 9 + Math.round(params.barkRidge * 4);
+  const knotAngle = Math.PI * 0.5 + Math.sin(seedPhase) * 0.68;
 
   for (let i = 0; i <= rings; i++) {
     const t = i / rings;
@@ -259,15 +266,33 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
     // Let the geometry noise fade out near the base, where the root sleeve
     // takes over, so the two surfaces can meet cleanly.
     const surfaceNoise = smoothstep(0.9, 1.3, groundDistance);
+    // Keep the original relief where the root and fork sleeves meet the tube.
+    const carved = willow
+      ? smoothstep(0.16, 0.37, t) * (1 - smoothstep(0.76, 1, t))
+      : 0;
 
     for (let j = 0; j <= radialSegments; j++) {
       const theta = (j / radialSegments) * TAU;
       const ridgeNoise = noise.fbm(Math.cos(theta) * 1.9, center.y * 0.55, Math.sin(theta) * 1.9, 3);
       const ridgeWave = Math.sin(theta * ridgeCount + ridgeNoise * 4.5);
       const fineWave = Math.sin(theta * (ridgeCount * 2.3) + center.y * 0.8 + ridgeNoise * 6);
-      const ridgeFactor = params.barkRidge * (0.085 * ridgeWave + 0.028 * fineWave);
+      let relief = 0.085 * ridgeWave + 0.028 * fineWave;
+      const groove = ridgeWave * 0.5 + 0.5;
+      let shade = 0.58 + groove * 0.42 + 0.04 * fineWave;
+      if (carved > 0) {
+        const across = Math.atan2(Math.sin(theta - knotAngle), Math.cos(theta - knotAngle));
+        const knotY = (t - 0.45) / 0.13;
+        const eye = Math.hypot((across - knotY * 0.08) / 0.28, knotY);
+        const twist = 0.72 * Math.sin(t * 5.7 + seedPhase) + 0.2 * knotY * Math.exp(-eye * eye);
+        const grain = theta * 7 + twist + ridgeNoise * 2.8;
+        const channel = ((1 - Math.cos(grain)) * 0.5) ** 3;
+        const lip = Math.exp(-(((eye - 0.88) / 0.28) ** 2));
+        const hollow = Math.exp(-eye * eye * 2.8);
+        relief = THREE.MathUtils.lerp(relief, 0.075 - 0.20 * channel + lip * 0.12 - hollow * 0.17, carved);
+        shade = THREE.MathUtils.lerp(shade, 0.97 - 0.4 * channel + 0.12 * lip - 0.32 * hollow, carved);
+      }
 
-      const radial = radiusBase * (1 + ridgeFactor);
+      const radial = radiusBase * (1 + params.barkRidge * relief);
       const x = center.x + Math.cos(theta) * radial;
       const z = center.z + Math.sin(theta) * radial;
       const y =
@@ -277,9 +302,7 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
       positions.push(x, y, z);
       uvs.push((j / radialSegments) * 2.4, center.y * 0.62 + ridgeNoise * 0.012);
 
-      const groove = ridgeWave * 0.5 + 0.5;
-      const shade = (0.58 + groove * 0.42 + 0.04 * fineWave) * ao;
-      colors.push(shade, shade, shade);
+      colors.push(shade * ao, shade * ao, shade * ao);
     }
   }
 
@@ -373,7 +396,8 @@ function orthonormal(tangent) {
 function createBranchGeometry(branch, params, noise, seedPhase) {
   const curve = new THREE.CatmullRomCurve3(branch.points, false, 'catmullrom', 0.4);
   const length = Math.max(0.12, curve.getLength());
-  const radialSegments = branch.depth === 1 ? 14 : branch.depth === 2 ? 10 : branch.depth === 3 ? 8 : 6;
+  const carved = params.species === 'willow' && branch.depth === 1;
+  const radialSegments = carved ? 24 : branch.depth === 1 ? 14 : branch.depth === 2 ? 10 : branch.depth === 3 ? 8 : 6;
   const rings = clamp(Math.ceil(length * 7) + 3, 5, 22);
   const positions = [];
   const uvs = [];
@@ -409,10 +433,13 @@ function createBranchGeometry(branch, params, noise, seedPhase) {
     for (let j = 0; j <= radialSegments; j++) {
       const theta = (j / radialSegments) * TAU;
       const ridgeNoise = noise.fbm(Math.cos(theta) * 1.6 + seedPhase, center.y * 0.8, Math.sin(theta) * 1.6, 2);
-      const ridge = Math.sin(theta * 8 + ridgeNoise * 3.4);
+      const ridge = carved
+        ? Math.sin(theta * 5 + Math.sin(t * 5 + seedPhase) * 0.6 + ridgeNoise * 3.4)
+        : Math.sin(theta * 8 + ridgeNoise * 3.4);
       const upness = normal.y * Math.cos(theta) + binormal.y * Math.sin(theta);
       const spread = 1 + flareAmount * (0.3 + 0.7 * Math.max(0, upness));
-      const radial = radius * spread * (1 + params.barkRidge * 0.014 * ridge);
+      const relief = carved ? 0.084 * smoothstep(0.06, 0.28, t) : 0.014;
+      const radial = radius * spread * (1 + params.barkRidge * relief * ridge);
       const x = center.x + (normal.x * Math.cos(theta) + binormal.x * Math.sin(theta)) * radial;
       const y = center.y + (normal.y * Math.cos(theta) + binormal.y * Math.sin(theta)) * radial;
       const z = center.z + (normal.z * Math.cos(theta) + binormal.z * Math.sin(theta)) * radial;
@@ -476,6 +503,7 @@ function createBranchGeometry(branch, params, noise, seedPhase) {
  */
 function createRootSleeve(params, skeleton, noise, phase, rng) {
   const trunk = skeleton.trunk;
+  const willow = params.species === 'willow';
   const base = trunk.points[0];
   const rootRng = rng.fork('roots');
   const rootCount = clamp(Math.round(params.rootLobes), 3, 8);
@@ -495,7 +523,7 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
   for (let i = 0; i < rootCount; i++) {
     const angle = (TAU * i - phase) / rootCount + rootRng.range(-0.16, 0.16) * (TAU / rootCount);
     const thick = params.trunkRadius * rootRng.range(0.38, 0.5) * flareScale;
-    const reach = params.trunkRadius * rootRng.range(1.35, 1.65) * flareScale;
+    const reach = params.trunkRadius * rootRng.range(1.35, 1.65) * flareScale * (willow ? 1.14 : 1);
     const ankle = (0.4 + params.trunkRadius * 0.35) * rootRng.range(0.82, 1.12);
     const top = ankle + params.trunkRadius * rootRng.range(0.7, 1.0);
     maxReach = Math.max(maxReach, reach + thick * 0.6);
@@ -521,14 +549,14 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
       thick * 0.15,
       thick,
       thick * 0.92,
-      thick * 0.82,
-      thick * 0.38,
+      thick * (willow ? 0.64 : 0.82),
+      thick * (willow ? 0.19 : 0.38),
     ];
     chains.push(packChain(points, radii));
   }
 
   const centerY = 0.35;
-  const radius = THREE.MathUtils.clamp(Math.max(maxReach + 0.2, 0.9), 0.85, 1.5);
+  const radius = THREE.MathUtils.clamp(Math.max(maxReach + 0.2, 0.9), 0.85, willow ? 1.73 : 1.5);
   const blend = Math.max(
     0.12,
     params.trunkRadius * 0.62,
@@ -711,14 +739,22 @@ function createForkSleeve(skeleton, noise) {
   const limbs = skeleton.branches.filter((branch) => branch.depth === 1);
   if (limbs.length < 2) return null;
 
-  const fork = trunk.fork;
+  const fork = trunk.fork.clone();
   let maxLimbRadius = 0;
-  for (const limb of limbs) maxLimbRadius = Math.max(maxLimbRadius, limb.radii[0]);
+  let lowestJoin = trunk.fork;
+  for (const limb of limbs) {
+    maxLimbRadius = Math.max(maxLimbRadius, limb.radii[0]);
+    if (limb.points[0].y < lowestJoin.y) lowestJoin = limb.points[0];
+  }
+  // Willow boughs leave the trunk at staggered heights. Centre the blending
+  // volume between their lowest attachment and the tip of the trunk.
+  const willow = skeleton.species === 'willow';
+  if (willow) fork.lerp(lowestJoin, 0.5);
 
   // A box big enough to contain the crotch and the first stretch of every
   // primary limb. The skin dives inside the tubes before reaching its walls.
   const radius = THREE.MathUtils.clamp(
-    Math.max(0.5, trunk.topRadius * 3.0, maxLimbRadius * 3.0),
+    Math.max(willow ? fork.distanceTo(lowestJoin) + 0.42 : 0.5, trunk.topRadius * 3.0, maxLimbRadius * 3.0),
     0.45,
     0.85,
   );
@@ -962,7 +998,8 @@ export async function createBarkMesh(params, skeleton, seed) {
     finalGeometry = clipped;
   }
 
-  const map = createBarkTexture(seed);
+  const willow = params.species === 'willow';
+  const map = createBarkTexture(seed, willow);
   const bumpMap = map.clone();
   bumpMap.colorSpace = THREE.NoColorSpace;
   bumpMap.needsUpdate = true;
@@ -982,7 +1019,7 @@ export async function createBarkMesh(params, skeleton, seed) {
     color: barkColor,
     map,
     bumpMap,
-    bumpScale: 0.1,
+    bumpScale: willow ? 0.035 : 0.1,
     roughness: 0.82,
     metalness: 0,
     vertexColors: true,

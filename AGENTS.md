@@ -104,8 +104,8 @@ round-trips through presets and share links.
 
 ### 2a. Species are structural, and every one keeps the skeleton contract
 
-`state.params.species` is a normal `options` parameter (`broadleaf`, `conifer`, and
-future families) and is **not** scene-only: changing it rebuilds the tree. It travels
+`state.params.species` is a normal `options` parameter (`broadleaf`, `conifer`, `willow`,
+and future families) and is **not** scene-only: changing it rebuilds the tree. It travels
 through presets, share links, and saved looks like any other value, and a missing value
 normalizes to `broadleaf`.
 
@@ -137,6 +137,19 @@ same skeleton shape so bark, voxel, wind, PNG, and GLB keep working unchanged:
 - The conifer core is a wide dark cone from 30% height to just under the apex. It
   exists to block sight lines through tier gaps; keep it wider than the inner ring
   (about 60% of the cone radius) or the canopy reads as see-through.
+- Willow reuses the broadleaf trunk with a seeded S-bend and keeps `forkSleeve: true`.
+  Its central umbrella and staggered ring of side umbrellas use `strandDrop` for
+  curtain length. Lower domes sit on main boughs; higher side domes can branch off
+  those boughs. Sample active bark splines for the secondary attachments so their
+  bases stay inside the parent tubes.
+  The carved willow relief fades to the shared bark profile at the root and fork
+  sleeves so the knot and fluted grain do not open seams.
+- Each willow anchor places one continuous, indexed blade from crest to tip.
+  `createWillowStrandBlade` shapes the shoulder, lobe edges, and tip as one surface.
+  Shorter blades cover the crest and inward-facing strands clear the fork. Batch
+  blades by the proportion of length spent on the shoulder and by deformation
+  coverage; keep `position`, `normal`, `uv`, and `color` for instancing, wind,
+  vertex tinting, and GLB baking.
 - `clusters: []` is valid when foliage anchors come from tiers instead of crown lobes;
   the foliage builder must then supply its own core.
 - Keep each species on its own `rng.fork(...)` label and consume randomness in a fixed
@@ -401,8 +414,8 @@ format changes.
 1. Add an entry to `PRESET_OVERRIDES` with `species`, `name`, `blurb`, `seed`, `tone`,
    and `values` (only overrides of `DEFAULTS`).
 2. Keep the order in mind; chips filter the rail by species, and `1`–`9` map to
-   positions **within the active species** (thirteen built-ins today: eight broadleaf,
-   five conifer).
+   positions **within the active species** (sixteen built-ins today: eight broadleaf,
+   five conifer, three willow).
 3. Add its image path to `PRESET_THUMBNAILS` in `src/state.js`, then render the art with
    `__canopy.thumbnailData()` and save the result under `public/thumbs/<version>/`.
    Built-ins never generate thumbnails at runtime; only imported looks without art
@@ -456,12 +469,14 @@ Run before finishing any non-trivial change:
     preset, and saved look. Number keys stay inside the active family.
 14. A conifer builds with no fork sleeve, keeps its whorls on the leader, voxelizes,
     sways, and exports static + animated without errors.
-15. **Wind animation** off produces a static GLB with no skin or animation; on produces
+15. A willow builds a bowed trunk with arcing limbs, distinct hanging umbrellas, an open
+    fork, and chained pointed blades; it voxelizes, sways, and exports static + animated.
+16. **Wind animation** off produces a static GLB with no skin or animation; on produces
     one 12 s `Wind` clip and skinned meshes, and it loads back through `GLTFLoader`.
     The base must stay planted and the crown must actually move.
-16. At `Wind = 1`, orbit the tree: the trunk and limbs sway subtly with the canopy, no
+17. At `Wind = 1`, orbit the tree: the trunk and limbs sway subtly with the canopy, no
     cracks at the fork, and no visible gap between twigs and leaves.
-17. Light/dark themes both read correctly, including canvas backdrop.
+18. Light/dark themes both read correctly, including canvas backdrop.
 
 ## Dev hooks
 

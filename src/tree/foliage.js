@@ -223,6 +223,57 @@ function collectConiferAnchors(anchors, params, skeleton, crown, rng) {
   }
 }
 
+/**
+ * Two staggered layers wrap each dome. Blades begin near its crest, sweep over
+ * its shoulder and end at different heights, leaving room between the tips.
+ */
+function collectWillowAnchors(params, skeleton, rng) {
+  const anchors = [];
+  const fork = skeleton.trunk.fork;
+  const coverageRng = rng.fork('placement-coverage');
+
+  for (const [clusterIndex, cluster] of skeleton.crown.clusters.entries()) {
+    const { center, radii, phase, strandDrop } = cluster;
+    const domeAzimuth = Math.atan2(center.z - fork.z, center.x - fork.x);
+    const count = clamp(Math.round(22 * params.leafDensity), 10, 42);
+    const crestCount = Math.ceil(count / 2.8);
+    for (let i = 0; i < count + crestCount; i++) {
+      const crest = i >= count;
+      const alignment = coverageRng.float() * 100 < params.leafAlignmentApply ? params.leafAlignment : 0;
+      const droop = coverageRng.float() * 100 < params.leafDroopApply ? params.leafDroop : 0;
+      const gravity = coverageRng.float() * 100 < params.leafGravityApply ? params.leafGravity : 0;
+      const angle = phase + TAU * (crest ? (i - count + 0.5) / crestCount : i / count)
+        + rng.range(-0.1, 0.1) * (1 - alignment * 0.85);
+      const dx = Math.cos(angle);
+      const dz = Math.sin(angle);
+      const radius = 1 / Math.hypot(dx / radii.x, dz / radii.z);
+      const capHeight = radii.y * rng.range(0.90, 1.06);
+      const facing = Math.cos(angle - domeAzimuth);
+      const lengthFactor = clusterIndex === 0 ? 0.9 : 0.74 + facing * 0.26;
+      const sag = 1 + droop * 0.22 + gravity * 0.18;
+      // Limit the lowest curtains before instancing so they clear the floor.
+      const drop = crest
+        ? capHeight * rng.range(0.12, 0.45)
+        : Math.min(center.y - 0.25, strandDrop * lengthFactor * sag * rng.range(0.58, 1.18));
+      const height = Math.max(0.25, capHeight + drop);
+      const position = new THREE.Vector3(center.x, center.y + capHeight, center.z);
+      const capShare = capHeight / height;
+      anchors.push({
+        position,
+        normal: new THREE.Vector3(dx, crest ? 0.65 : 0.18, dz).normalize(),
+        angle,
+        width: rng.range(0.62, 0.86) * params.leafSize * (crest ? 0.88 : 1),
+        radius: radius * (crest ? rng.range(0.54, 0.87) : rng.range(0.88, 1.09)),
+        height,
+        capProfile: capShare < 0.31 ? 0 : capShare < 0.475 ? 1 : capShare < 0.67 ? 2 : 3,
+        exposureOffset: crest ? 0.06 : rng.range(-0.24, 0.08),
+        hueShift: rng.range(-5, 6),
+      });
+    }
+  }
+  return anchors;
+}
+
 /** A dark inner cone fills the gaps between whorls without reading as a wall. */
 function createConiferCore(skeleton, seed, params) {
   const texture = createCanopyTexture(seed, params);
@@ -414,6 +465,173 @@ function createConiferBladeTexture() {
   return texture;
 }
 
+/**
+ * One indexed surface from the crest to the hanging tip. The upper midrib
+ * follows an ellipse; below the shoulder it falls almost vertically. Lobes
+ * sweep toward the tip on either side of an unbroken, slightly twisted spine.
+ */
+function createWillowStrandBlade(capShare, rows, curl, fold) {
+  const columns = 5;
+  const shoulder = 0.36;
+  const positions = [];
+  const uvs = [];
+  const colors = [];
+  const indices = [];
+
+  for (let i = 0; i < rows; i++) {
+    const t = i / rows;
+    const arc = Math.min(1, t / shoulder) * Math.PI * 0.5;
+    const skirt = Math.max(0, (t - shoulder) / (1 - shoulder));
+    const y = capShare * (1 - Math.cos(arc)) + (1 - capShare) * skirt;
+    const z = 0.09 + 0.91 * Math.sin(arc) + 0.07 * skirt - (0.07 + curl * 0.14) * skirt ** 2;
+    const drift = 0.13 * Math.sin(t * 4.6) * t;
+    const width = THREE.MathUtils.smoothstep(t, 0, 0.1) * (1 - t * 0.32);
+    const terminal = THREE.MathUtils.smoothstep(t, 0.81, 0.9);
+    const tipWidth = Math.sin(Math.PI * clamp((t - 0.8) / 0.2, 0, 1)) ** 0.65;
+
+    for (let j = 0; j < columns; j++) {
+      const u = (j / (columns - 1)) * 2 - 1;
+      const edge = Math.abs(u);
+      const phase = THREE.MathUtils.euclideanModulo(t * 5.2 + 0.16 + Math.sign(u) * 0.16, 1);
+      // Deep cuts reach inward between staggered lobes. Sweeping the widest
+      // point down makes each one read like a petal on the continuous spine.
+      const lobe = Math.sin(Math.PI * phase ** 1.55) ** 0.75;
+      const halfWidth = THREE.MathUtils.lerp(0.055 + width * (0.095 + 0.38 * lobe), 0.24 * tipWidth, terminal);
+      const foldDepth = width * edge * (0.013 + fold * 0.065 - 0.022 * lobe);
+      const sweep = edge * width * lobe * 0.064 * (1 - terminal) * (0.7 + (1 - capShare) * 0.3);
+      positions.push(
+        drift + u * halfWidth,
+        y + foldDepth * Math.cos(arc) + sweep * Math.sin(arc),
+        z - foldDepth * Math.sin(arc) + sweep * Math.cos(arc),
+      );
+      uvs.push((u + 1) * 0.5, t);
+      const shade = 1 - 0.43 * t - edge * (0.035 + 0.15 * (1 - lobe));
+      colors.push(shade * (1 - 0.23 * t), shade, shade * (1 - 0.08 * t));
+    }
+  }
+
+  for (let i = 0; i < rows - 1; i++) {
+    for (let j = 0; j < columns - 1; j++) {
+      const a = i * columns + j;
+      const b = a + 1;
+      const c = a + columns;
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  const tip = rows * columns;
+  positions.push(0.13 * Math.sin(4.6), 1, 1 - curl * 0.14);
+  uvs.push(0.5, 1);
+  colors.push(0.44, 0.57, 0.52);
+  for (let j = 0; j < columns - 1; j++) {
+    indices.push(tip - columns + j, tip - columns + j + 1, tip);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/**
+ * Batch continuous blades by the proportion of their length that sweeps over
+ * the dome. Each instance still has its own width, length and reach.
+ */
+function createWillowFoliage(params, skeleton, seed) {
+  const quality = QUALITY[params.quality] ?? QUALITY.high;
+  const rng = new Rng(`${seed}:willow-foliage`);
+  const crown = skeleton.crown;
+  const anchors = collectWillowAnchors(params, skeleton, rng);
+
+  const azimuth = THREE.MathUtils.degToRad(params.sunAzimuth);
+  const elevation = THREE.MathUtils.degToRad(params.sunElevation);
+  const sunDirection = new THREE.Vector3(
+    Math.sin(azimuth) * Math.cos(elevation),
+    Math.sin(elevation),
+    Math.cos(azimuth) * Math.cos(elevation),
+  ).normalize();
+
+  const texture = createConiferBladeTexture();
+  const uniforms = [];
+  const material = createFollicleMaterial(params, uniforms, texture);
+
+  const capShares = [0.23, 0.39, 0.56, 0.78];
+  const groups = new Map();
+  const coverageRng = rng.fork('blade-coverage');
+  for (const anchor of anchors) {
+    const curl = coverageRng.float() * 100 < params.leafCurlApply ? params.leafCurl : 0;
+    const fold = coverageRng.float() * 100 < params.leafFoldApply ? params.leafFold : 0;
+    const key = `${anchor.capProfile}:${curl}:${fold}`;
+    if (!groups.has(key)) groups.set(key, { capShare: capShares[anchor.capProfile], curl, fold, entries: [] });
+    groups.get(key).entries.push(anchor);
+  }
+
+  const meshes = [];
+  const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
+  const region = Math.max(0.001, crown.crownTop - crown.crownBottom);
+  let vertices = 0;
+  let triangles = 0;
+
+  for (const { capShare, curl, fold, entries } of groups.values()) {
+    const geometry = createWillowStrandBlade(capShare, 38 + quality.leafRows * 4, curl, fold);
+    const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
+    mesh.name = `willow-blades-${meshes.length}`;
+    mesh.frustumCulled = false;
+    meshes.push(mesh);
+
+    for (const [instance, anchor] of entries.entries()) {
+      dummy.position.copy(anchor.position);
+      // Local +Y falls toward the ground; local +Z points away from the dome.
+      dummy.rotation.set(0, Math.PI * 0.5 - anchor.angle, Math.PI, 'YXZ');
+      dummy.scale.set(anchor.width, anchor.height, anchor.radius);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(instance, dummy.matrix);
+
+      const heightFactor = clamp((anchor.position.y - crown.crownBottom) / region, 0, 1);
+      const sunlit = anchor.normal.dot(sunDirection) * 0.5 + 0.5;
+      const exposure = clamp(
+        0.5 + (heightFactor * 0.32 + sunlit * 0.52 + anchor.exposureOffset - 0.32)
+          * (1 + params.leafContrast * 0.7),
+        0, 1,
+      );
+      const hue = leafHue(params, exposure, anchor.hueShift);
+      const saturation = clamp(params.leafSaturation * 0.82, 0.25, 1);
+      const lightness = 0.125 + exposure * 0.36;
+      color.setHSL(THREE.MathUtils.euclideanModulo(hue, 360) / 360, saturation, lightness, THREE.SRGBColorSpace);
+      mesh.setColorAt(instance, color);
+    }
+
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor.needsUpdate = true;
+    vertices += geometry.getAttribute('position').count * mesh.count;
+    triangles += geometry.index.count / 3 * mesh.count;
+  }
+
+  const leafGroup = new THREE.Group();
+  leafGroup.name = 'leaves';
+  for (const mesh of meshes) leafGroup.add(mesh);
+
+  const core = createCrownCore(crown, seed, null, params, 0.65);
+  return {
+    mesh: leafGroup,
+    meshes,
+    core,
+    material,
+    texture,
+    geometry: meshes[0]?.geometry ?? null,
+    vertices,
+    triangles,
+    uniforms,
+    leafCount: anchors.length,
+    rosetteCount: 0,
+    anchors,
+  };
+}
+
 function makeBasis(normal) {
   const n = normal.clone().normalize();
   const helper = Math.abs(n.y) > 0.92 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
@@ -476,6 +694,9 @@ function createFollicleMaterial(params, uniforms, map) {
 }
 
 export function createFoliage(params, skeleton, seed) {
+  // Willow has its own mesh family: continuous hanging ribbons plus roof
+  // shingles. It shares only the material, wind, and core helpers.
+  if (skeleton.weeping) return createWillowFoliage(params, skeleton, seed);
   const quality = QUALITY[params.quality] ?? QUALITY.high;
   const rng = new Rng(`${seed}:foliage`);
   const noise = createNoise(`${seed}:foliage-noise`);
@@ -982,15 +1203,15 @@ function createCanopyTexture(seed, params) {
  * through the foliage, but any gap between clumps reads as shaded depth
  * instead of a hole straight through to the backdrop.
  */
-function createCrownCore(crown, seed, fork, params) {
+function createCrownCore(crown, seed, fork, params, coreScale = 0.95) {
   const geometries = [];
   for (const cluster of crown.clusters) {
     for (const lobe of cluster.lobes) {
       const geometry = new THREE.IcosahedronGeometry(1, 2);
       const matrix = new THREE.Matrix4().makeScale(
-        lobe.radii.x * 0.95,
-        lobe.radii.y * 0.95,
-        lobe.radii.z * 0.95,
+        lobe.radii.x * coreScale,
+        lobe.radii.y * coreScale,
+        lobe.radii.z * coreScale,
       );
       matrix.setPosition(lobe.center);
       geometry.applyMatrix4(matrix);

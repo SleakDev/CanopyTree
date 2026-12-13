@@ -565,8 +565,236 @@ function buildConiferSkeleton(params, rng, noise) {
   };
 }
 
+/**
+ * Willow domes are shallow umbrellas, not round masses: one high central crown
+ * plus a ring of side umbrellas that sit progressively lower and wider. Each
+ * dome carries its own curtain length, so the outer skirts can hang almost to
+ * the ground while the centre keeps the fork readable.
+ */
+function buildWillowCrown(params, rng) {
+  const halfW = params.crownWidth * 0.5;
+  const height = params.crownHeight;
+  const count = clamp(Math.round(params.puffs), 5, 9);
+  const center = new THREE.Vector3(
+    params.lean * height * 0.08 + params.crownSkew * halfW * 0.3,
+    params.trunkHeight + height * 0.6,
+    0,
+  );
+  // Stagger the height around a full ring. Even azimuth spacing leaves room
+  // for the lower umbrellas to read as separate masses from the sides too.
+  const yaw = rng.range(0, TAU);
+  const clusters = [];
+
+  for (let i = 0; i < count; i++) {
+    let x;
+    let z;
+    let y;
+    let rx;
+    let ry;
+    let drop;
+
+    if (i === 0) {
+      x = rng.range(0.015, 0.10);
+      z = rng.range(-0.04, 0.04);
+      y = 0.93 + rng.range(-0.02, 0.02);
+      rx = rng.range(0.36, 0.39);
+      ry = rng.range(0.24, 0.27);
+      drop = 1.97;
+    } else {
+      const k = i - 1;
+      const high = k % 2 !== 0;
+      const spacing = TAU / (count - 1);
+      const azimuth = yaw + (k - (high ? 0.2 : 0)) * spacing + rng.range(-0.16, 0.16);
+      const radial = (high ? 0.55 : 0.7) * rng.range(0.94, 1.06);
+      x = Math.cos(azimuth) * radial;
+      z = Math.sin(azimuth) * radial;
+      y = (high ? 0.74 : 0.46) + rng.range(-0.025, 0.025);
+      rx = (high ? 0.3 : 0.31) * rng.range(0.95, 1.05);
+      ry = 0.23 * rng.range(0.95, 1.05);
+      drop = high ? 1.8 : 2.25;
+    }
+
+    const cx = center.x + x * halfW;
+    const cz = z * halfW;
+    const cy = params.trunkHeight + height * y;
+    rx *= halfW;
+    ry *= height;
+    const strandDrop = drop * (0.7 + params.droop * 1.1);
+
+    const rz = rx * rng.range(0.94, 1.06);
+    const clusterCenter = new THREE.Vector3(cx, cy, cz);
+    const radii = new THREE.Vector3(rx, ry, rz);
+    clusters.push({
+      center: clusterCenter,
+      radii,
+      lobes: [{ center: clusterCenter.clone(), radii: radii.clone() }],
+      phase: rng.range(0, 100),
+      weight: rx * ry + ry * rz + rz * rx,
+      strandDrop,
+    });
+  }
+
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let maxZ = 0;
+  let totalLobeArea = 0;
+  for (const cluster of clusters) {
+    cluster.weight = 0;
+    for (const lobe of cluster.lobes) {
+      const area =
+        lobe.radii.x * lobe.radii.y + lobe.radii.y * lobe.radii.z + lobe.radii.z * lobe.radii.x;
+      cluster.weight += area;
+      totalLobeArea += area;
+      minY = Math.min(minY, lobe.center.y - lobe.radii.y - cluster.strandDrop);
+      maxY = Math.max(maxY, lobe.center.y + lobe.radii.y);
+      minX = Math.min(minX, lobe.center.x - lobe.radii.x);
+      maxX = Math.max(maxX, lobe.center.x + lobe.radii.x);
+      maxZ = Math.max(maxZ, Math.abs(lobe.center.z) + lobe.radii.z);
+    }
+  }
+
+  return {
+    center,
+    clusters,
+    totalLobeArea,
+    halfW: Math.max(maxX - center.x, center.x - minX, maxZ),
+    halfH: Math.max(maxY - center.y, center.y - minY),
+    crownBottom: minY,
+    crownTop: maxY,
+    crownHeight: height,
+    scallop: params.scallop,
+    nominalBottom: center.y - height * 0.5,
+    nominalTop: center.y + height * 0.5,
+    weeping: true,
+  };
+}
+
+/** Sweep out of the parent before turning upward into the crown. */
+function growWillowLimb(start, target, radius, depth, heading, params, noise, seedOffset) {
+  const segments = 8;
+  const points = [start.clone()];
+  const radii = [radius];
+  const span = target.clone().sub(start);
+  const across = new THREE.Vector3(-span.z, 0, span.x).normalize();
+  const length = span.length();
+  const reach = Math.hypot(span.x, span.z);
+  const elbow = start.clone().addScaledVector(heading, length * 0.36);
+  const shoulder = target.clone().lerp(start, 0.1);
+  shoulder.y = Math.max(start.y, shoulder.y - reach * (0.31 + (1 - params.upBias) * 0.14));
+  const curve = new THREE.CubicBezierCurve3(start, elbow, shoulder, target);
+  const turn = reach * params.gnarl * 0.13;
+
+  for (let i = 1; i <= segments; i++) {
+    const t = i / segments;
+    const next = curve.getPoint(t);
+    const wobble = Math.sin(t * Math.PI) * noise.fbm(seedOffset + t * 3.5, 0.5, 2.3, 2);
+    next.addScaledVector(across, wobble * turn);
+    points.push(next);
+    radii.push(Math.max(0.012, radius * (1 - 0.85 * t ** 1.38)));
+  }
+
+  return { points, radii, depth, seedOffset };
+}
+
+function buildWillowSkeleton(params, rng, noise) {
+  const crown = buildWillowCrown(params, rng.fork('crown'));
+  const trunk = buildTrunk(params, rng.fork('trunk'), noise);
+  // The lower trunk stays planted while the waist bends one way and the
+  // shoulders swing back. Apply the bend before sampling limb attachments.
+  const bowRng = rng.fork('trunk-bow');
+  const bowAngle = bowRng.range(-0.5, 0.5);
+  const bow = params.trunkHeight * (0.075 + params.gnarl * 0.07);
+  for (let i = 0; i < trunk.points.length; i++) {
+    const t = i / (trunk.points.length - 1);
+    const waist = -0.76 * smoothstep(0.08, 0.3, t);
+    const shoulderSwing = 1.6 * smoothstep(0.27, 0.72, t) - 0.16 * smoothstep(0.78, 1, t);
+    const offset = (waist + shoulderSwing) * bow;
+    trunk.points[i].x += Math.cos(bowAngle) * offset;
+    trunk.points[i].z += Math.sin(bowAngle) * offset;
+    const shoulder = Math.exp(-((t - 0.7) ** 2) / 0.035);
+    trunk.radii[i] *= 1 + 0.19 * shoulder * Math.sin(Math.PI * t);
+  }
+  trunk.fork.copy(trunk.points[trunk.points.length - 1]);
+  const branches = [];
+  const tips = [];
+  const willowRng = rng.fork('willow');
+
+  const addLimb = (start, target, radius, depth, heading) => {
+    const limb = growWillowLimb(start, target, radius, depth, heading, params, noise, willowRng.range(0, 100));
+    branches.push(limb);
+    tips.push({
+      position: limb.points.at(-1).clone(),
+      direction: directionAt(limb.points, 1),
+      radius: limb.radii.at(-1),
+      depth,
+    });
+    return limb;
+  };
+  addLimb(
+    sampleAlong(trunk.points, 0.88), crown.clusters[0].center,
+    trunk.topRadius * 0.97, 1, directionAt(trunk.points, 0.88),
+  );
+
+  // The lowest domes sit on the main sweeping boughs. Other domes are fed
+  // by forks off the nearest bough, instead of separate spokes from the trunk.
+  const sideDomes = crown.clusters.slice(1).sort((a, b) => a.center.y - b.center.y);
+  const boughCount = Math.min(sideDomes.length, Math.round(params.limbs));
+  const boughs = sideDomes.slice(0, boughCount).map((cluster, index) => {
+    const at = 0.79 + index / Math.max(1, boughCount - 1) * 0.14;
+    const start = sampleAlong(trunk.points, at);
+    const outward = cluster.center.clone().sub(start).setY(0).normalize();
+    const heading = outward.clone().setY(0.78 + params.upBias * 0.66).normalize();
+    const radius = radiusAt(trunk.radii, at) * willowRng.range(0.85, 0.98);
+    const limb = addLimb(start, cluster.center, radius, 1, heading);
+    return { limb, outward };
+  });
+
+  for (const cluster of sideDomes.slice(boughCount)) {
+    const outward = cluster.center.clone().sub(trunk.fork).setY(0).normalize();
+    const closest = boughs.reduce((best, next) =>
+      next.outward.dot(outward) > best.outward.dot(outward) ? next : best);
+    const parent = closest.limb;
+    // Sample the same spline and parameterization used by the bark sweep to
+    // bury the base inside the parent tube, even at the sharpest bend.
+    const curve = new THREE.CatmullRomCurve3(parent.points, false, 'catmullrom', 0.4);
+    const at = willowRng.range(0.38, 0.51);
+    const start = curve.getPoint(at);
+    const heading = curve.getTangent(at).lerp(cluster.center.clone().sub(start).normalize(), 0.65).normalize();
+    addLimb(start, cluster.center, radiusAt(parent.radii, at) * 0.65, 2, heading);
+  }
+
+  for (const parent of branches.slice()) {
+    if (parent.depth < params.branchLevels) {
+      const curve = new THREE.CatmullRomCurve3(parent.points, false, 'catmullrom', 0.4);
+      const at = willowRng.range(0.61, 0.76);
+      const start = curve.getPoint(at);
+      const heading = curve.getTangent(at);
+      const tip = start.clone().addScaledVector(
+        heading.clone().applyAxisAngle(_up, willowRng.sign() * 0.58).addScaledVector(_up, 0.6),
+        curve.getLength() * 0.2,
+      );
+      addLimb(start, tip, radiusAt(parent.radii, at) * 0.51, parent.depth + 1, heading);
+    }
+  }
+
+  return {
+    trunk,
+    branches,
+    tips,
+    tiers: [],
+    crown,
+    species: 'willow',
+    forkSleeve: true,
+    needles: false,
+    weeping: true,
+  };
+}
+
 export function buildSkeleton(params, rng, noise) {
   if (params.species === 'conifer') return buildConiferSkeleton(params, rng, noise);
+  if (params.species === 'willow') return buildWillowSkeleton(params, rng, noise);
   return buildBroadleafSkeleton(params, rng, noise);
 }
 
