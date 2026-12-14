@@ -496,7 +496,7 @@ function createBranchGeometry(branch, params, noise, seedPhase) {
 /* --------------------------------------------------------- root sleeve */
 
 /**
- * The root flare is an implicit smooth union of the lower trunk and five toe
+ * The root flare is an implicit smooth union of the lower trunk and its toe
  * chains, polygonised with marching cubes. A small inward inset keeps the skin
  * under the trunk's surface except where a toe protrudes, so the toes grow out
  * of the trunk as one continuous surface instead of separate welded tubes.
@@ -516,8 +516,19 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
       break;
     }
   }
-  const chains = [packChain(trunk.points.slice(0, trunkSlice), trunk.radii.slice(0, trunkSlice))];
-  let maxReach = 0;
+  const chains = [];
+  const bounds = new THREE.Box3();
+  const corner = new THREE.Vector3();
+  const addChain = (points, radii) => {
+    // The radius varies linearly between endpoints, so the endpoint spheres
+    // bound each tapered segment, including the rounded nose of a root.
+    for (const [i, point] of points.entries()) {
+      bounds.expandByPoint(corner.setScalar(-radii[i]).add(point));
+      bounds.expandByPoint(corner.setScalar(radii[i]).add(point));
+    }
+    chains.push(packChain(points, radii));
+  };
+  addChain(trunk.points.slice(0, trunkSlice), trunk.radii.slice(0, trunkSlice));
   let maxThick = 0;
 
   for (let i = 0; i < rootCount; i++) {
@@ -526,7 +537,6 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
     const reach = params.trunkRadius * rootRng.range(1.35, 1.65) * flareScale * (willow ? 1.14 : 1);
     const ankle = (0.4 + params.trunkRadius * 0.35) * rootRng.range(0.82, 1.12);
     const top = ankle + params.trunkRadius * rootRng.range(0.7, 1.0);
-    maxReach = Math.max(maxReach, reach + thick * 0.6);
     maxThick = Math.max(maxThick, thick);
     const ca = Math.cos(angle);
     const sa = Math.sin(angle);
@@ -552,17 +562,22 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
       thick * (willow ? 0.64 : 0.82),
       thick * (willow ? 0.19 : 0.38),
     ];
-    chains.push(packChain(points, radii));
+    addChain(points, radii);
   }
 
-  const centerY = 0.35;
-  const radius = THREE.MathUtils.clamp(Math.max(maxReach + 0.2, 0.9), 0.85, willow ? 1.73 : 1.5);
   const blend = Math.max(
     0.12,
     params.trunkRadius * 0.62,
     maxThick * 1.15,
   );
-  const resolution = radius > 1.35 ? 88 : radius > 1.0 ? 72 : 64;
+  const center = bounds.getCenter(new THREE.Vector3());
+  const extent = bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  const footprint = Math.max(extent.x, extent.z);
+  const resolution = footprint > 1.15 ? 88 : footprint > 0.8 ? 72 : 64;
+  // The smooth union and bark relief can extend past the raw chains. Leave
+  // empty samples on every side as MarchingCubes skips its outermost cells.
+  extent.addScalar(blend + Math.max(...trunk.radii) * 0.12)
+    .multiplyScalar(resolution / (resolution - 6));
   const ridgeCount = 9 + Math.round(params.barkRidge * 4);
   const forkY = Math.max(0.001, trunk.fork.y);
 
@@ -573,11 +588,11 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
   const half = resolution / 2;
   let index = 0;
   for (let z = 0; z < resolution; z++) {
-    const wz = base.z + ((z - half) / half) * radius;
+    const wz = center.z + ((z - half) / half) * extent.z;
     for (let y = 0; y < resolution; y++) {
-      const wy = centerY + ((y - half) / half) * radius;
+      const wy = center.y + ((y - half) / half) * extent.y;
       for (let x = 0; x < resolution; x++, index++) {
-        const wx = base.x + ((x - half) / half) * radius;
+        const wx = center.x + ((x - half) / half) * extent.x;
         let distance = chainDistance(chains[0], wx, wy, wz);
         for (let c = 1; c < chains.length; c++) {
           distance = smoothMin(distance, chainDistance(chains[c], wx, wy, wz), blend);
@@ -619,16 +634,16 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
 
   for (let i = 0; i < count; i++) {
     const o = i * 3;
-    const x = base.x + sourcePositions[o] * radius;
-    const y = centerY + sourcePositions[o + 1] * radius;
-    const z = base.z + sourcePositions[o + 2] * radius;
+    const x = center.x + sourcePositions[o] * extent.x;
+    const y = center.y + sourcePositions[o + 1] * extent.y;
+    const z = center.z + sourcePositions[o + 2] * extent.z;
     positions[o] = x;
     positions[o + 1] = y;
     positions[o + 2] = z;
 
-    const nx = sourceNormals[o];
-    const ny = sourceNormals[o + 1];
-    const nz = sourceNormals[o + 2];
+    const nx = sourceNormals[o] / extent.x;
+    const ny = sourceNormals[o + 1] / extent.y;
+    const nz = sourceNormals[o + 2] / extent.z;
     const length = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
     normals[o] = nx / length;
     normals[o + 1] = ny / length;

@@ -206,6 +206,10 @@ at the ground with no floating gap or visible buried geometry. The floor is a
 soft-edged disc that fades into the backdrop; transparent exports hide it, the contact
 shadows, and the ground props.
 
+Size the root sleeve grid around the full tapered root chains, with padding
+for the smooth union, bark relief, and MarchingCubes border. Open root tips
+let the voxel flood fill into the roots and leave fragments.
+
 ### 6. Voxel pipeline
 
 `src/tree/voxelize.js` is optional and wood-only. It is dynamically imported from
@@ -213,7 +217,8 @@ shadows, and the ground props.
 
 Pipeline order matters:
 
-1. Rasterize triangles into a conservative surface shell.
+1. Rasterize triangles into a conservative surface shell, with a border of air
+   even at the lowest voxel resolution.
 2. Flood-fill air from the grid border; unreachable cells are solid.
 3. Exact EDT (separable 1D squared distance transform) for a smooth signed field.
 4. A `three-mesh-bvh` pass refines distance near the skin.

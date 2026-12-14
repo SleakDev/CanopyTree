@@ -111,7 +111,10 @@ export async function voxelizeBark(geometry, {
   if (!Number.isFinite(maxDim) || maxDim <= 0) return null;
 
   const N = clamp(Math.round(resolution), 32, MAX_CELLS);
-  const gridSize = maxDim * 1.04 + 0.05;
+  // Keep four cells of air on either end of the longest axis. A percentage
+  // alone gives less than one cell at low resolutions, where rasterization
+  // can touch the border and MarchingCubes can trim the reconstructed surface.
+  const gridSize = Math.max(maxDim * 1.04 + 0.05, maxDim * N / (N - 8));
   const cell = gridSize / N;
   const origin = new THREE.Vector3(
     center.x - gridSize / 2,
