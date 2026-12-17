@@ -17,16 +17,17 @@ and the preset rail along the bottom.*
 - **Seeded & deterministic** — the same seed + parameters always produce the same tree.
 - **Live controls** — trunk, limbs, crown, leaves, and scene sliders rebuild the tree
   in place (typically 60–160 ms).
-- **Three tree families** — Broadleaf, Conifer, and Willow, each with its own skeleton
-  and foliage: a forking trunk under rounded leaf masses, a straight leader hung with
-  whorled needles, or a twisted trunk under weeping umbrellas of hanging leaf chains.
+- **Four tree families** — Broadleaf, Conifer, Willow, and Palm. The reference-inspired
+  Coconut Palm has a curved, ringed trunk, a flared foot, and broad notched fronds
+  arching over a cluster of coconuts.
   Species chips above the Looks rail switch families, and the rail filters to that
   family's looks.
-- **Nineteen presets** — eight broadleaf looks (Reference Oak, Silver Maple, Lush
+- **Twenty-four presets** — eight broadleaf looks (Reference Oak, Silver Maple, Lush
   Broadleaf, Young Sapling, Windblown, Bonsai, Autumn, Cherry Blossom), five conifers
-  (Silver Spruce, Blue Fir, Alpine Fir, Golden Spruce, Cedar Spire), and six willows
+  (Silver Spruce, Blue Fir, Alpine Fir, Golden Spruce, Cedar Spire), six willows
   (Weeping Willow, Golden Willow, Willow Sapling, Riverbank Willow, Old Grove Willow,
-  Copper Willow), each with its own seed and palette.
+  Copper Willow), and five palms (Coconut Palm, Trade Wind Palm,
+  Silver Palm, Golden Palm, Emerald Giant), each with its own seed and palette.
   Preset cards use pre-rendered thumbnails, so the first load only grows the tree on
   stage.
 - **Instanced foliage** — thousands of individually curved, textured leaf cards arranged
@@ -179,6 +180,11 @@ The pipeline lives in `src/tree/` and is intentionally separated into stages:
    outward at different trunk heights, then fork into smaller limbs that rise into
    the higher crowns. **Main limbs** sets how many side boughs grow from the upper
    trunk. Willow bark has broad carved grooves, a recessed knot, and tapered roots.
+   Palm grows a single tapered trunk with horizontal leaf scars and a low root
+   flare. Its crown has two staggered layers of faceted, folded fronds with
+   beveled edges, deep V-shaped cuts, and a young spear leaf in the center.
+   In the **Crown** tab, **Frond count** controls how many blades grow and
+   **Coconuts** shows or hides the fruit cluster.
 
 3. **Bark** (`src/tree/bark.js`)
    A hand-built 40×96 trunk mesh keeps buttress lobes locked to world-space angles.
@@ -291,6 +297,9 @@ thumbnails, and exports together.
   - `Foliage` (leaf texture with alpha, vertex colors),
   - `CanopyCore` (inner leaf texture).
 
+  Palm GLBs use `Foliage` for the sculpted fronds and include a separate `Coconuts`
+  mesh when enabled. The palm crown needs no `CanopyCore`.
+
   A 4–5k-leaf tree is roughly 12–14 MB because every leaf is real geometry; dense
   conifers carry ~10k sculpted blades and land nearer 30–35 MB. The
   scene background, camera, and shadow planes are intentionally excluded. When
@@ -298,7 +307,7 @@ thumbnails, and exports together.
   (plus any preserved deep twigs); the diagnostic voxel-grid cubes are never exported.
 
   The 3D panel also has a **Wind animation** switch, off by default. Turning it on
-  skins all three meshes to a six-joint chain up the trunk and bakes a seamless 12 s
+  skins the tree meshes to a six-joint chain up the trunk and bakes a seamless 12 s
   loop driven by the current **Wind** strength, so the model sways in Blender, Unity,
   or three.js. Skinning costs about 24 bytes per vertex — roughly 8 MB extra on a
   dense tree — which is why it is opt-in. Per-leaf flutter stays studio-only; the

@@ -121,7 +121,7 @@ export function createUI(options) {
   let uiHidden = false;
   let lastStats = null;
   let hintTimer = null;
-  let stats = { leaves: 0, rosettes: 0, branches: 0, ms: 0 };
+  let stats = { leaves: 0, rosettes: 0, branches: 0, ms: 0, foliageLabel: 'leaves' };
   const themeSwatchUpdates = [];
   let theme = 'light';
   try {
@@ -379,7 +379,7 @@ export function createUI(options) {
     panel.id = `panel-${group.id}`;
     panel.dataset.panel = group.id;
     panel.hidden = group.id !== activeTab;
-    for (const key of group.controls) {
+    for (const key of new Set([...group.controls, ...(group.palmControls ?? [])])) {
       panel.appendChild(makeControl(key));
     }
     dom.paramPanel.appendChild(panel);
@@ -400,7 +400,7 @@ export function createUI(options) {
   dom.tabs.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    const tabs = [...dom.tabs.querySelectorAll('[role="tab"]')];
+    const tabs = [...dom.tabs.querySelectorAll('[role="tab"]:not([hidden])')];
     const current = tabs.findIndex((tab) => tab.dataset.tab === activeTab);
     const direction = event.key === 'ArrowRight' ? 1 : -1;
     const next = (current + direction + tabs.length) % tabs.length;
@@ -1201,8 +1201,8 @@ export function createUI(options) {
         summary.innerHTML = `<span>Output</span><strong>${numberFormat.format(width)} × ${numberFormat.format(height)} px${framing === 'center' ? ' · centered' : ''}</strong>`;
       } else {
         const windLabel = windAnimation ? 'animated 12 s loop' : 'static pose';
-        const branchLabel = `${numberFormat.format(stats.branches)} limbs`;
-        summary.innerHTML = `<span>Model</span><strong>${numberFormat.format(stats.leaves)} leaves · ${branchLabel} · ${windLabel}</strong>`;
+        const branchLabel = stats.foliageLabel === 'fronds' ? 'single trunk' : `${numberFormat.format(stats.branches)} limbs`;
+        summary.innerHTML = `<span>Model</span><strong>${numberFormat.format(stats.leaves)} ${stats.foliageLabel} · ${branchLabel} · ${windLabel}</strong>`;
       }
     };
 
@@ -1549,6 +1549,16 @@ export function createUI(options) {
     for (const key of Object.keys(PARAM_META)) {
       updateState(key, params[key]);
     }
+    for (const group of PARAM_GROUPS) {
+      if (!group.palmControls) continue;
+      const keys = params.species === 'palm' ? group.palmControls : group.controls;
+      const tab = document.getElementById(`tab-${group.id}`);
+      tab.hidden = keys.length === 0;
+      if (tab.hidden && activeTab === group.id) selectTab('trunk');
+      for (const control of document.getElementById(`panel-${group.id}`).children) {
+        control.hidden = !keys.includes(control.dataset.controlKey);
+      }
+    }
     paintViewControls();
     dom.seedInput.value = params.seed;
     if (seedHistory[seedIndex] !== params.seed) {
@@ -1565,7 +1575,9 @@ export function createUI(options) {
     dom.loadingVeil?.classList.toggle('is-busy', busy);
     dom.loadingVeil?.setAttribute('aria-hidden', busy ? 'false' : 'true');
     if (busy) {
-      const label = getParams().voxelize ? 'Voxelizing wood…' : 'Growing leaves…';
+      const params = getParams();
+      const growth = params.species === 'palm' ? 'Growing fronds…' : 'Growing leaves…';
+      const label = params.voxelize ? 'Voxelizing wood…' : growth;
       dom.stats.textContent = label;
       dom.time.textContent = '';
       if (dom.loadingLabel) dom.loadingLabel.textContent = label;
@@ -1575,7 +1587,7 @@ export function createUI(options) {
   }
 
   function renderStats(nextStats) {
-    dom.stats.textContent = `${numberFormat.format(nextStats.leaves)} leaves`;
+    dom.stats.textContent = `${numberFormat.format(nextStats.leaves)} ${nextStats.foliageLabel}`;
     dom.time.textContent = `${Math.round(nextStats.ms)} ms`;
   }
 

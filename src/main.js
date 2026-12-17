@@ -413,6 +413,7 @@ function snapshotViewMaterials(tree) {
     { material: tree.bark.material, leaf: false },
     ...(tree.foliage.core ? [{ material: tree.foliage.core.material, leaf: false }] : []),
     { material: tree.foliage.material, leaf: true },
+    ...(tree.foliage.coconuts ? [{ material: tree.foliage.coconuts.material, leaf: true }] : []),
   ];
   return entries.map(({ material, leaf }) => ({
     material,

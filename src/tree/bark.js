@@ -147,7 +147,7 @@ function clipGeometryToGround(geometry, groundY) {
 }
 
 /** A neutral, grayscale bark texture tinted by the material color. */
-function createBarkTexture(seed, willow = false) {
+function createBarkTexture(seed, softGrain = false) {
   const width = 512;
   const height = 1024;
   const canvas = document.createElement('canvas');
@@ -227,8 +227,8 @@ function createBarkTexture(seed, willow = false) {
     data[i + 2] = clamp(data[i + 2] + grain, 0, 255);
   }
   ctx.putImageData(image, 0, 0);
-  if (willow) {
-    // Let the sculpted grain carry the contrast in the smoother willow bark.
+  if (softGrain) {
+    // Let sculpted relief carry the contrast on smoother bark.
     ctx.fillStyle = 'rgba(247,229,205,0.58)';
     ctx.fillRect(0, 0, width, height);
   }
@@ -244,11 +244,33 @@ function createBarkTexture(seed, willow = false) {
   return texture;
 }
 
+function palmScar(x, y, z, height, phase) {
+  const t = y / height;
+  const band = t * 11.4 + Math.sin(t * 13 + phase) * 0.26 + x * 0.22 + z * 0.19;
+  const across = band - Math.floor(band);
+  const lip = smoothstep(0.56, 0.85, across) * (1 - smoothstep(0.88, 1, across));
+  return lip * smoothstep(0.46, 0.95, y) * (1 - smoothstep(0.93, 1, t));
+}
+
+function shadePalmBark(geometry, params, height, phase) {
+  const position = geometry.getAttribute('position');
+  const colors = geometry.getAttribute('color');
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i);
+    const scar = palmScar(position.getX(i), y, position.getZ(i), height, phase);
+    const foot = 0.79 + 0.21 * smoothstep(0, 1.12, y);
+    const collar = 1 - 0.22 * smoothstep(0.88, 1, y / height);
+    const shade = (0.83 + scar * params.barkRidge * 0.17) * foot * collar;
+    colors.setXYZ(i, shade, shade, shade);
+  }
+}
+
 /** Hand-built trunk so the buttress lobes stay locked to world-space angles. */
 function createTrunkGeometry(params, trunk, noise, seedPhase) {
   const willow = params.species === 'willow';
-  const radialSegments = willow ? 64 : 40;
-  const rings = 96;
+  const palm = params.species === 'palm';
+  const radialSegments = palm ? 14 : willow ? 64 : 40;
+  const rings = palm ? 160 : 96;
   const curve = new THREE.CatmullRomCurve3(trunk.points, false, 'catmullrom', 0.45);
   const positions = [];
   const uvs = [];
@@ -292,12 +314,22 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
         shade = THREE.MathUtils.lerp(shade, 0.97 - 0.4 * channel + 0.12 * lip - 0.32 * hollow, carved);
       }
 
+      if (palm) {
+        const scar = palmScar(
+          center.x + Math.cos(theta) * radiusBase,
+          center.y,
+          center.z + Math.sin(theta) * radiusBase,
+          trunk.fork.y,
+          seedPhase,
+        );
+        relief = scar * 0.18;
+      }
       const radial = radiusBase * (1 + params.barkRidge * relief);
       const x = center.x + Math.cos(theta) * radial;
       const z = center.z + Math.sin(theta) * radial;
       const y =
         center.y +
-        noise.fbm(theta * 2.2, t * 5.5, seedPhase, 2) * 0.018 * (1 - t * 0.6) * surfaceNoise;
+        (palm ? 0 : noise.fbm(theta * 2.2, t * 5.5, seedPhase, 2) * 0.018 * (1 - t * 0.6) * surfaceNoise);
 
       positions.push(x, y, z);
       uvs.push((j / radialSegments) * 2.4, center.y * 0.62 + ridgeNoise * 0.012);
@@ -322,7 +354,7 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
       const theta = (j / radialSegments) * TAU;
       const ridgeNoise = noise.fbm(Math.cos(theta) * 1.9, topCenter.y * 0.55, Math.sin(theta) * 1.9, 3);
       const ridgeWave = Math.sin(theta * ridgeCount + ridgeNoise * 4.5);
-      const radial = domeRadius * (1 + params.barkRidge * 0.03 * ridgeWave);
+      const radial = palm ? domeRadius : domeRadius * (1 + params.barkRidge * 0.03 * ridgeWave);
       positions.push(topCenter.x + Math.cos(theta) * radial, domeY, topCenter.z + Math.sin(theta) * radial);
       uvs.push((j / radialSegments) * 2.4, domeY * 0.62 + ridgeNoise * 0.012);
       const groove = ridgeWave * 0.5 + 0.5;
@@ -384,6 +416,18 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
+  if (palm) {
+    const normal = geometry.getAttribute('normal');
+    const joined = new THREE.Vector3();
+    const other = new THREE.Vector3();
+    for (let i = 0; i <= rings + domeRings; i++) {
+      const first = i * stride;
+      const last = first + radialSegments;
+      joined.fromBufferAttribute(normal, first).add(other.fromBufferAttribute(normal, last)).normalize();
+      normal.setXYZ(first, joined.x, joined.y, joined.z);
+      normal.setXYZ(last, joined.x, joined.y, joined.z);
+    }
+  }
   return geometry;
 }
 
@@ -504,6 +548,7 @@ function createBranchGeometry(branch, params, noise, seedPhase) {
 function createRootSleeve(params, skeleton, noise, phase, rng) {
   const trunk = skeleton.trunk;
   const willow = params.species === 'willow';
+  const palm = params.species === 'palm';
   const base = trunk.points[0];
   const rootRng = rng.fork('roots');
   const rootCount = clamp(Math.round(params.rootLobes), 3, 8);
@@ -535,7 +580,8 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
     const angle = (TAU * i - phase) / rootCount + rootRng.range(-0.16, 0.16) * (TAU / rootCount);
     const thick = params.trunkRadius * rootRng.range(0.38, 0.5) * flareScale;
     const reach = params.trunkRadius * rootRng.range(1.35, 1.65) * flareScale * (willow ? 1.14 : 1);
-    const ankle = (0.4 + params.trunkRadius * 0.35) * rootRng.range(0.82, 1.12);
+    const ankle = (palm ? 0.28 + params.trunkRadius * 0.21 : 0.4 + params.trunkRadius * 0.35)
+      * rootRng.range(0.82, 1.12);
     const top = ankle + params.trunkRadius * rootRng.range(0.7, 1.0);
     maxThick = Math.max(maxThick, thick);
     const ca = Math.cos(angle);
@@ -599,11 +645,13 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
         }
         // Stay just under the trunk's groove line in the root zone, then dive
         // deeper near the top of the sleeve so its edge is completely hidden.
-        const depth = 0.006 + 0.05 * smoothstep(0.9, 1.35, wy);
+        const depth = palm
+          ? 0.011 + params.trunkRadius * 0.36 * smoothstep(0.32, 0.93, wy)
+          : 0.006 + 0.05 * smoothstep(0.9, 1.35, wy);
         let field = -(distance + depth);
         // Follow the trunk's carved ridges, so the overlap disappears into the
         // same furrows instead of reading as a clean horizontal boundary.
-        if (Math.abs(distance + depth) < 0.12) {
+        if (!palm && Math.abs(distance + depth) < 0.12) {
           const theta = Math.atan2(wz - base.z, wx - base.x);
           const radiusBase = interpolateRadius(trunk.radii, clamp(wy / forkY, 0, 1));
           const ridgeNoise = noise.fbm(Math.cos(theta) * 1.9, wy * 0.55, Math.sin(theta) * 1.9, 3);
@@ -887,10 +935,10 @@ function createForkSleeve(skeleton, noise) {
  * the fork sleeve, and voxel remeshes all sway as one skin instead of tearing
  * at the joins.
  */
-function applyBarkBend(geometry) {
+export function applyBarkBend(geometry, trunkHeight) {
   const position = geometry.getAttribute('position');
   geometry.computeBoundingBox();
-  const top = Math.max(0.5, geometry.boundingBox.max.y);
+  const top = Math.max(0.5, trunkHeight ?? geometry.boundingBox.max.y);
   const bends = new Float32Array(position.count);
   for (let i = 0; i < position.count; i++) {
     const y = position.getY(i);
@@ -916,7 +964,7 @@ function createBarkWind(params, height) {
   };
 }
 
-function applyBarkWind(material, wind) {
+export function applyBarkWind(material, wind, fronds = false) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = wind.uTime;
     shader.uniforms.uWind = wind.uWind;
@@ -930,7 +978,8 @@ function applyBarkWind(material, wind) {
         uniform float uTime;
         uniform float uWind;
         uniform float uGust;
-        uniform float uSwayScale;`,
+        uniform float uSwayScale;
+        ${fronds ? 'attribute float frondFlex;' : ''}`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -940,10 +989,15 @@ function applyBarkWind(material, wind) {
         woodSway *= uWind * uSwayScale;
         woodSway += sin(uTime * 1.9 + woodPhase) * uGust * uSwayScale * 0.45;
         transformed.x += woodSway * bend;
-        transformed.z += cos(uTime * 0.48 + woodPhase * 1.2) * uWind * uSwayScale * 0.58 * bend;`,
+        transformed.z += cos(uTime * 0.48 + woodPhase * 1.2) * uWind * uSwayScale * 0.58 * bend;
+        ${fronds ? `
+        // The rachis follows the trunk at its base and flexes toward the tip.
+        transformed.y += (sin(uTime * 2.0 + woodPhase * 1.6) * uWind * 0.05
+          + sin(uTime * 4.1 + woodPhase) * uGust * 0.07) * frondFlex;
+        transformed.x += cos(uTime * 1.4 + woodPhase * 1.2) * uWind * 0.05 * frondFlex;` : ''}`,
       );
   };
-  material.customProgramCacheKey = () => 'tree-bark-wind-v2';
+  material.customProgramCacheKey = () => fronds ? 'palm-frond-wind' : 'tree-bark-wind-v2';
 }
 
 export async function createBarkMesh(params, skeleton, seed) {
@@ -1013,28 +1067,30 @@ export async function createBarkMesh(params, skeleton, seed) {
     finalGeometry = clipped;
   }
 
-  const willow = params.species === 'willow';
-  const map = createBarkTexture(seed, willow);
+  const palm = params.species === 'palm';
+  const softGrain = palm || params.species === 'willow';
+  const map = createBarkTexture(seed, softGrain);
   const bumpMap = map.clone();
   bumpMap.colorSpace = THREE.NoColorSpace;
   bumpMap.needsUpdate = true;
 
   const barkColor = new THREE.Color().setHSL(
-    (33 - params.barkTone * 4) / 360,
-    0.52 + params.barkTone * 0.16,
-    0.55 + params.barkTone * 0.15,
+    (palm ? 36 - params.barkTone * 7 : 33 - params.barkTone * 4) / 360,
+    palm ? 0.61 + params.barkTone * 0.12 : 0.52 + params.barkTone * 0.16,
+    palm ? 0.48 + params.barkTone * 0.12 : 0.55 + params.barkTone * 0.15,
     THREE.SRGBColorSpace,
   );
 
   // The bend field goes on the final geometry, after clipping, merging, and the
   // optional voxel remesh, so every wood surface uses the same weight curve.
+  if (palm) shadePalmBark(finalGeometry, params, skeleton.trunk.fork.y, phase);
   const barkHeight = applyBarkBend(finalGeometry);
 
   const material = new THREE.MeshStandardMaterial({
     color: barkColor,
     map,
     bumpMap,
-    bumpScale: willow ? 0.035 : 0.1,
+    bumpScale: softGrain ? 0.035 : 0.1,
     roughness: 0.82,
     metalness: 0,
     vertexColors: true,

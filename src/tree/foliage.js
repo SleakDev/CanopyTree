@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng, hashString } from '../rng.js';
 import { createNoise } from '../noise.js';
+import { createPalmFoliage } from './palm.js';
 
 const TAU = Math.PI * 2;
 const LEAF_LENGTH = 0.52;
@@ -693,7 +694,8 @@ function createFollicleMaterial(params, uniforms, map) {
   return leafMaterial;
 }
 
-export function createFoliage(params, skeleton, seed) {
+export function createFoliage(params, skeleton, seed, bark) {
+  if (skeleton.species === 'palm') return createPalmFoliage(params, skeleton, seed, bark);
   // Willow has its own mesh family: continuous hanging ribbons plus roof
   // shingles. It shares only the material, wind, and core helpers.
   if (skeleton.weeping) return createWillowFoliage(params, skeleton, seed);

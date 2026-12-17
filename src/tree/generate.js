@@ -12,7 +12,7 @@ export async function generateTree(params) {
 
   const skeleton = buildSkeleton(params, rng.fork('skeleton'), noise);
   const bark = await createBarkMesh(params, skeleton, params.seed);
-  const foliage = createFoliage(params, skeleton, params.seed);
+  const foliage = createFoliage(params, skeleton, params.seed, bark);
 
   const group = new THREE.Group();
   group.name = `tree-${params.seed}`;
@@ -33,6 +33,7 @@ export async function generateTree(params) {
     windUniforms: [...foliage.uniforms, bark.wind],
     stats: {
       leaves: foliage.leafCount,
+      foliageLabel: foliage.foliageLabel ?? 'leaves',
       rosettes: foliage.rosetteCount,
       branches: skeleton.branches.length + 1,
       vertices: bark.mesh.geometry.attributes.position.count + foliage.vertices,

@@ -221,6 +221,8 @@ export async function exportTreeGLB(tree, options = {}) {
     if ('bumpMap' in material) material.bumpMap = original.bumpMap;
     if ('normalMap' in material) material.normalMap = original.normalMap;
     material.vertexColors = Boolean(original.vertexColors);
+    if (original.emissive && material.emissive) material.emissive.copy(original.emissive);
+    if (original.emissiveIntensity !== null) material.emissiveIntensity = original.emissiveIntensity;
     material.wireframe = false;
     material.needsUpdate = true;
   };
@@ -239,74 +241,67 @@ export async function exportTreeGLB(tree, options = {}) {
   }
 
   const cloned = [];
+  const materials = [];
   const skinned = [];
 
-  const barkMaterial = tree.bark.material.clone();
-  barkMaterial.name = 'Bark';
-  restoreAuthored(barkMaterial, authoredFor(tree.bark.material));
-  // Always clone the wood: the studio's `bend` attribute is shader-only, and a
-  // static GLB should not carry it either. The animated path adds skin weights.
-  const barkGeometry = tree.bark.mesh.geometry.clone();
-  barkGeometry.deleteAttribute('bend');
-  cloned.push(barkGeometry);
-  if (animated) applySkinWeights(barkGeometry, height);
-  const barkMesh = animated
-    ? new THREE.SkinnedMesh(barkGeometry, barkMaterial)
-    : new THREE.Mesh(barkGeometry, barkMaterial);
-  barkMesh.name = 'TrunkAndBranches';
-  group.add(barkMesh);
-  if (animated) skinned.push(barkMesh);
-
-  const leafGeometry = bakeLeafMeshes(tree.foliage.meshes);
-  if (animated) applySkinWeights(leafGeometry, height);
-  const leafMaterial = new THREE.MeshStandardMaterial({
-    name: 'Leaves',
-    map: tree.foliage.texture,
-    alphaTest: 0.45,
-    vertexColors: true,
-    side: THREE.DoubleSide,
-    roughness: 0.58,
-    metalness: 0,
-  });
-  const leafMesh = animated
-    ? new THREE.SkinnedMesh(leafGeometry, leafMaterial)
-    : new THREE.Mesh(leafGeometry, leafMaterial);
-  leafMesh.name = 'Foliage';
-  group.add(leafMesh);
-  if (animated) skinned.push(leafMesh);
-
-  let coreMaterial = null;
-  let coreGeometry = null;
-  if (tree.foliage.core) {
-    coreMaterial = tree.foliage.core.material.clone();
-    coreMaterial.name = 'CanopyCore';
-    restoreAuthored(coreMaterial, authoredFor(tree.foliage.core.material));
-    coreGeometry = animated ? tree.foliage.core.mesh.geometry.clone() : tree.foliage.core.mesh.geometry;
-    if (animated) {
-      applySkinWeights(coreGeometry, height);
-      cloned.push(coreGeometry);
+  const addMesh = (name, geometry, material) => {
+    materials.push(material);
+    if (animated) applySkinWeights(geometry, height);
+    const mesh = animated ? new THREE.SkinnedMesh(geometry, material) : new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    group.add(mesh);
+    if (animated) skinned.push(mesh);
+  };
+  const addAuthoredMesh = (mesh, name, materialName) => {
+    let geometry = mesh.geometry;
+    if (animated || geometry.hasAttribute('bend')) {
+      geometry = geometry.clone();
+      cloned.push(geometry);
+      // The procedural studio wind is replaced by the GLB's optional bone rig.
+      geometry.deleteAttribute('bend');
+      geometry.deleteAttribute('frondFlex');
     }
-    const coreMesh = animated
-      ? new THREE.SkinnedMesh(coreGeometry, coreMaterial)
-      : new THREE.Mesh(coreGeometry, coreMaterial);
-    coreMesh.name = 'CanopyCore';
-    group.add(coreMesh);
-    if (animated) skinned.push(coreMesh);
-  }
-
-  if (animated) {
-    group.updateMatrixWorld(true);
-    for (const mesh of skinned) mesh.bind(skeleton);
-    group.userData.wind = { loopSeconds: WIND_LOOP_SECONDS, strength: wind, bones: WIND_BONES };
-  }
-
-  group.userData.canopyTree = {
-    generatedWith: 'CanopyTree studio',
-    leaves: tree.stats.leaves,
-    rosettes: tree.stats.rosettes,
+    const material = mesh.material.clone();
+    material.name = materialName;
+    restoreAuthored(material, authoredFor(mesh.material));
+    addMesh(name, geometry, material);
   };
 
   try {
+    addAuthoredMesh(tree.bark.mesh, 'TrunkAndBranches', 'Bark');
+
+    const foliage = tree.foliage;
+    if (foliage.fronds) {
+      addAuthoredMesh(foliage.fronds, 'Foliage', 'Fronds');
+      if (foliage.coconuts) addAuthoredMesh(foliage.coconuts, 'Coconuts', 'Coconuts');
+    } else {
+      const leafGeometry = bakeLeafMeshes(foliage.meshes);
+      cloned.push(leafGeometry);
+      const leafMaterial = new THREE.MeshStandardMaterial({
+        name: 'Leaves',
+        map: foliage.texture,
+        alphaTest: 0.45,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+        roughness: 0.58,
+        metalness: 0,
+      });
+      addMesh('Foliage', leafGeometry, leafMaterial);
+    }
+    if (foliage.core) addAuthoredMesh(foliage.core.mesh, 'CanopyCore', 'CanopyCore');
+
+    if (animated) {
+      group.updateMatrixWorld(true);
+      for (const mesh of skinned) mesh.bind(skeleton);
+      group.userData.wind = { loopSeconds: WIND_LOOP_SECONDS, strength: wind, bones: WIND_BONES };
+    }
+
+    group.userData.canopyTree = {
+      generatedWith: 'CanopyTree studio',
+      leaves: tree.stats.leaves,
+      rosettes: tree.stats.rosettes,
+    };
+
     const exporter = new GLTFExporter();
     const result = await exporter.parseAsync(group, {
       binary: true,
@@ -316,10 +311,7 @@ export async function exportTreeGLB(tree, options = {}) {
     });
     return new Blob([result], { type: 'model/gltf-binary' });
   } finally {
-    leafGeometry.dispose();
-    leafMaterial.dispose();
-    coreMaterial?.dispose();
-    barkMaterial.dispose();
+    for (const material of materials) material.dispose();
     for (const geometry of cloned) geometry.dispose();
   }
 }

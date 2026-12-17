@@ -104,7 +104,7 @@ round-trips through presets and share links.
 
 ### 2a. Species are structural, and every one keeps the skeleton contract
 
-`state.params.species` is a normal `options` parameter (`broadleaf`, `conifer`, `willow`,
+`state.params.species` is a normal `options` parameter (`broadleaf`, `conifer`, `willow`, `palm`,
 and future families) and is **not** scene-only: changing it rebuilds the tree. It travels
 through presets, share links, and saved looks like any other value, and a missing value
 normalizes to `broadleaf`.
@@ -150,6 +150,10 @@ same skeleton shape so bark, voxel, wind, PNG, and GLB keep working unchanged:
   blades by the proportion of length spent on the shoulder and by deformation
   coverage; keep `position`, `normal`, `uv`, and `color` for instancing, wind,
   vertex tinting, and GLB baking.
+- Palm has an unbranched, ringed trunk and two staggered rings of continuous
+  notched blades in `src/tree/palm.js`. Fronds and the optional coconut cluster use
+  the same height-based wind as the trunk; fronds flex farther from the attachment.
+  Both are authored meshes, so GLB export clones them directly.
 - `clusters: []` is valid when foliage anchors come from tiers instead of crown lobes;
   the foliage builder must then supply its own core.
 - Keep each species on its own `rng.fork(...)` label and consume randomness in a fixed
@@ -284,7 +288,7 @@ deep twigs.
 
 The GLB panel has an opt-in **Wind animation** switch (off by default). When on and
 `wind > 0`, the exporter builds a six-bone chain up the trunk, adds `skinIndex` /
-`skinWeight` to all three meshes (cloned, never the live geometry), and writes a
+`skinWeight` to the tree meshes (cloned, never the live geometry), and writes a
 seamless 12 s `Wind` clip with `GLTFExporter`'s `animations` option. Only bones above
 the root rotate, so the base stays planted; the amplitude tracks tree height so the
 export matches the studio reading. Skinning adds ~24 bytes per vertex (about 8 MB on a
@@ -419,8 +423,8 @@ format changes.
 1. Add an entry to `PRESET_OVERRIDES` with `species`, `name`, `blurb`, `seed`, `tone`,
    and `values` (only overrides of `DEFAULTS`).
 2. Keep the order in mind; chips filter the rail by species, and `1`–`9` map to
-   positions **within the active species** (nineteen built-ins today: eight broadleaf,
-   five conifer, six willow).
+   positions **within the active species** (twenty-four built-ins today: eight broadleaf,
+   five conifer, six willow, five palm).
 3. Add its image path to `PRESET_THUMBNAILS` in `src/state.js`, then render the art with
    `__canopy.thumbnailData()` and save the result under `public/thumbs/<version>/`.
    Built-ins never generate thumbnails at runtime; only imported looks without art

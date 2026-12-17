@@ -792,9 +792,50 @@ function buildWillowSkeleton(params, rng, noise) {
   };
 }
 
+function buildPalmSkeleton(params, rng, noise) {
+  const height = params.trunkHeight * 1.48;
+  const points = [];
+  const radii = [];
+  const segments = 14;
+  const depthLean = rng.range(-0.045, 0.045);
+  const phase = rng.range(0, 80);
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const sway = Math.pow(t, 1.85);
+    const wobble = Math.sin(t * Math.PI) * params.gnarl;
+    points.push(new THREE.Vector3(
+      height * params.lean * 0.16 * sway + wobble * 0.15 * noise.fbm(phase, t * 2, 0, 2),
+      t * height,
+      height * depthLean * sway + wobble * 0.15 * noise.fbm(phase, t * 2, 5, 2),
+    ));
+    const taper = THREE.MathUtils.lerp(1, params.taper, Math.pow(t, 0.8));
+    const foot = 1 + 0.16 * (1 - smoothstep(0, 0.16, t));
+    radii.push(params.trunkRadius * taper * foot);
+  }
+  const fork = points[segments].clone();
+  return {
+    trunk: { points, radii, fork, topRadius: radii[segments] },
+    branches: [],
+    tips: [],
+    tiers: [],
+    crown: {
+      center: fork.clone(),
+      clusters: [],
+      halfW: params.crownWidth / 2,
+      halfH: params.crownHeight / 2,
+      crownBottom: Math.max(0, height - params.crownHeight / 2),
+      crownTop: height + params.crownHeight / 2,
+    },
+    species: 'palm',
+    forkSleeve: false,
+    needles: false,
+  };
+}
+
 export function buildSkeleton(params, rng, noise) {
   if (params.species === 'conifer') return buildConiferSkeleton(params, rng, noise);
   if (params.species === 'willow') return buildWillowSkeleton(params, rng, noise);
+  if (params.species === 'palm') return buildPalmSkeleton(params, rng.fork('palm'), noise);
   return buildBroadleafSkeleton(params, rng, noise);
 }
 
