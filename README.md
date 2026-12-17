@@ -7,10 +7,9 @@ Every tree is produced from a seed plus a small set of shape parameters: buttres
 trunk, forked limbs, rounded leaf clusters, star-shaped leaf rosettes, and a warm
 studio backdrop. Look, tune, share, and export it as PNG or GLB.
 
-![The CanopyTree studio: a seeded tree on the lit stage, advanced controls on the right, and the preset rail along the bottom](docs/canopytree-screenshot.png)
+![CanopyTree showing Reference Oak, the View toolbar, trunk controls and Broadleaf presets](assets/canopytree-screenshot.png)
 
-*The CanopyTree studio — seeded tree on the lit stage, advanced controls on the right,
-and the preset rail along the bottom.*
+*Reference Oak in the studio, with the View toolbar on the left and the Customize panel on the right.*
 
 ## Features
 
@@ -31,7 +30,7 @@ and the preset rail along the bottom.*
   Preset cards use pre-rendered thumbnails, so the first load only grows the tree on
   stage.
 - **Instanced foliage** — thousands of individually curved, textured leaf cards arranged
-  in rosettes, with per-leaf color variation, a wind shader, and quality-based LOD.
+  in rosettes, with per-leaf color variation, a wind shader, and adjustable mesh detail.
   The same wind drives a slow cantilever sway across the trunk and limbs, so the wood
   moves with the canopy instead of standing still under it.
 - **Studio scene** — warm-gray gradient backdrop, three-point lighting, soft baked
@@ -84,6 +83,20 @@ to `127.0.0.1:5173`.
   own, and **Leaf gravity** sags the blades toward the ground. The **coverage** sliders
   next to droop, curl, fold, alignment, and gravity choose what share of leaves
   receives each effect; the rest keep the untouched blade shape.
+- **Scene → Mesh quality** — choose from 0% (Low) to 100% (High, the default) in
+  5% steps. Lower values simplify leaves, trunk, branches and roots while retaining
+  leaf count and placement. Use **Leaf density** to change the number of leaves.
+  The percentage sets detail, not a target triangle count. The footer shows actual
+  tree triangles, including the canopy core, excluding ground props and preview cubes.
+  GLB exports use the chosen geometry. With voxelization enabled, lowering quality
+  also reduces the remeshed wood detail on release, keeping the voxel grid intact.
+  Older Low, Medium and High settings load as 0%, 50% and 100%.
+- **Randomize and lock** — in Trunk, Limbs, Crown or Leaves, click the die beside a
+  value to change it, or **Randomize** at the top to vary all unlocked controls in
+  that tab. Both keep the current seed, Scene and Voxel settings. A padlock protects
+  the value from these rolls and **Surprise me**. You can still edit it manually,
+  reset it or load another preset. **Unlock all** clears locks for the visible controls
+  in that tab. Locks last until page reload; saves and share links store the resulting values.
 - **Presets** — pick a species chip above the bottom rail, then a look (or keys
   `1`–`9` within the active family). **Surprise me** rolls a new seed inside that same
   species, so a willow slot stays a willow. Parameters can then be tuned freely.
@@ -92,12 +105,12 @@ to `127.0.0.1:5173`.
   sit after the built-ins, can be deleted from their card, and can be downloaded as
   JSON. **Import** lives in the top bar next to **Export** and reads a single preset, a
   list, or a downloaded library from a JSON file, so looks move between devices.
-- **View** — the vertical View rail on the left side of the stage starts collapsed;
-  expand it from the floating chevron handle. Its eye icon opens the visibility menu
-  for **Leaves**, **Branches**, and **Ground details**, and the shading icon switches
-  between **Natural**, **Gray** (untextured clay), and **Wireframe**. Hiding leaves also hides the dark canopy core, so the
-  branch structure reads clearly. Modes are preview-only: they do not change parameters, presets, URLs,
-  or exported files, and the choice is remembered separately in the browser.
+- **View** — open the left toolbar with **View**. **Show** toggles leaves, branches
+  and ground details. **Shading** selects Natural, Gray or Wireframe. **Fit tree**
+  (`F`) frames the tree and **Spin** (`T`) toggles the turntable. The browser remembers
+  whether the toolbar was open. A dot on the collapsed button indicates hidden
+  elements, alternate shading or an active turntable. Leaf and branch visibility
+  and shading are preview-only; ground details are saved with the look.
 - **Voxelize** — the **Voxel** tab turns the trunk and selected branch levels into one
   solid volume and remeshes it, so every branch join is seamless. **Voxelize depth**
   chooses how many branch levels join the pass; deeper twigs stay as smooth tubes.
@@ -319,7 +332,7 @@ thumbnails, and exports together.
 index.html
 vite.config.js
 vercel.json         immutable caching for versioned preset art
-docs/
+assets/
   canopytree-screenshot.png   studio screenshot used above
 public/
   thumbs/v3/        pre-rendered preset rail images

@@ -22,7 +22,8 @@ export async function generateTree(params) {
 
   const bounds = new THREE.Box3().setFromObject(group);
   const barkTriangles = bark.mesh.geometry.index ? bark.mesh.geometry.index.count / 3 : bark.mesh.geometry.attributes.position.count / 3;
-  const leafTriangles = foliage.triangles;
+  const core = foliage.core?.mesh.geometry;
+  const coreTriangles = (core?.index?.count ?? core?.attributes.position.count ?? 0) / 3;
 
   return {
     group,
@@ -36,8 +37,8 @@ export async function generateTree(params) {
       foliageLabel: foliage.foliageLabel ?? 'leaves',
       rosettes: foliage.rosetteCount,
       branches: skeleton.branches.length + 1,
-      vertices: bark.mesh.geometry.attributes.position.count + foliage.vertices,
-      triangles: Math.round(barkTriangles + leafTriangles),
+      vertices: bark.mesh.geometry.attributes.position.count + foliage.vertices + (core?.attributes.position.count ?? 0),
+      triangles: Math.round(barkTriangles + foliage.triangles + coreTriangles),
       ms: performance.now() - startedAt,
     },
   };

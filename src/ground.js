@@ -206,20 +206,18 @@ function addBlobShadow(group, geometry, material, x, z, sx, sz) {
  * @param {string} options.seed        Tree seed; props are deterministic from it.
  * @param {number} options.trunkRadius Base trunk radius, used to clear the roots.
  * @param {number} options.rootFlare   Root flare strength, used for the clear ring.
- * @param {string} options.quality     Low / medium / high controls density.
  */
-export function createGroundProps({ seed = 'canopy', trunkRadius = 0.48, rootFlare = 1, quality = 'high' } = {}) {
+export function createGroundProps({ seed = 'canopy', trunkRadius = 0.48, rootFlare = 1 } = {}) {
   const group = new THREE.Group();
   group.name = 'GroundProps';
 
   const rng = new Rng(`${seed}:ground`);
   const grassRng = rng.fork('grass');
   const stoneRng = rng.fork('stones');
-  const tier = quality === 'low' ? 0 : quality === 'medium' ? 1 : 2;
 
   const baseRadius = trunkRadius * (1.55 + rootFlare * 0.7) + 0.45;
   const grassHeight = Math.min(1.45, Math.max(0.62, 0.78 + trunkRadius * 1.0));
-  const bladesPerTuft = [18, 24, 30][tier];
+  const bladesPerTuft = 30;
 
   const wind = createWindUniforms();
   const blobTexture = createBlobTexture();
@@ -237,7 +235,7 @@ export function createGroundProps({ seed = 'canopy', trunkRadius = 0.48, rootFla
     {
       angle: -0.95,
       radius: 1.4,
-      tufts: tier === 0 ? 1 : 2,
+      tufts: 2,
       stones: 1,
       pebbles: 0,
       hero: false,
@@ -246,16 +244,16 @@ export function createGroundProps({ seed = 'canopy', trunkRadius = 0.48, rootFla
       angle: 1.35,
       radius: 1.18,
       tufts: 1,
-      stones: tier === 0 ? 1 : 2,
-      pebbles: tier > 0 ? 1 : 0,
+      stones: 2,
+      pebbles: 1,
       hero: true,
     },
     {
       angle: 3.6,
       radius: 1.52,
-      tufts: tier > 0 ? 1 : 0,
-      stones: tier > 1 ? 2 : 1,
-      pebbles: tier > 1 ? 2 : 0,
+      tufts: 1,
+      stones: 2,
+      pebbles: 2,
       hero: false,
     },
   ];

@@ -17,10 +17,11 @@ import {
   loadCustomPresets,
   parsePresetFile,
   presetsForSpecies,
+  rollParam,
   saveCustomPresets,
   serializePresets,
 } from './state.js';
-import { randomSeed } from './rng.js';
+import { Rng, randomSeed } from './rng.js';
 
 // Initialize Vercel Web Analytics
 inject();
@@ -98,6 +99,7 @@ const ui = createUI({
   getParams: () => state.params,
   getPresetId: () => state.presetId,
   onParamChange: handleParamChange,
+  onRandomize: randomizeParams,
   onSeedChange: handleSeedChange,
   onRegenerate: regenerate,
   onPresetSelect: (id) => applyPreset(id),
@@ -205,7 +207,7 @@ if (import.meta.env.DEV) {
       const list = (ids ? ids.map((id) => findPreset(id)) : PRESETS).filter(Boolean);
       const out = {};
       for (const preset of list) {
-        out[preset.id] = await renderPresetThumbnail(preset);
+        out[preset.id] = await renderPresetThumbnail(preset, { fullDetail: true });
       }
       disposeThumbnailLab();
       return out;
@@ -307,8 +309,27 @@ function handleSeedChange(seed) {
   scheduleRebuild({ frame: false, delay: 30 });
 }
 
+function randomizeParams(keys) {
+  if (!keys.length) return;
+  const rng = new Rng(randomSeed());
+  for (const key of keys) {
+    state.params[key] = rollParam(key, state.params[key], rng.fork(key));
+  }
+  commitTreeEdit('commit');
+  ui.syncParams(state.params, state.presetId);
+}
+
 function handleParamChange(key, value, phase) {
   if (!(key in PARAM_META)) return;
+  if (key === 'quality') {
+    state.params.quality = value;
+    // Range controls send the same value on input and release. Even when the
+    // last input was deferred for voxelization, release must rebuild the mesh.
+    if (phase === 'commit' || !state.params.voxelize) {
+      scheduleRebuild({ frame: false, delay: phase === 'live' ? 150 : 55 });
+    }
+    return;
+  }
   if (state.params[key] === value) {
     if (phase === 'commit' && !SCENE_ONLY_PARAMS.has(key)) {
       scheduleRebuild({ frame: false, delay: 0 });
@@ -334,10 +355,6 @@ function handleParamChange(key, value, phase) {
     viewer.renderOnce();
     return;
   }
-  if (key === 'quality') {
-    scheduleRebuild({ frame: false, delay: 60 });
-    return;
-  }
   if (key === 'voxelPreview') {
     applyView(currentTree);
     viewer.renderOnce();
@@ -348,6 +365,10 @@ function handleParamChange(key, value, phase) {
     return;
   }
 
+  commitTreeEdit(phase);
+}
+
+function commitTreeEdit(phase) {
   if (state.presetId) {
     state.basePresetId = state.presetId;
     state.presetId = null;
@@ -398,7 +419,6 @@ function applyGroundProps() {
       seed: state.params.seed,
       trunkRadius: state.params.trunkRadius,
       rootFlare: state.params.rootFlare,
-      quality: state.params.quality,
     });
     viewer.setFurniture(groundProps.group);
   }
@@ -471,7 +491,7 @@ function applyView(tree) {
 
   if (view.shading === 'gray' || view.shading === 'wire') {
     const wire = view.shading === 'wire';
-    const tint = new THREE.Color(wire ? '#8fae67' : '#b8bbb3');
+    const tint = new THREE.Color(wire ? '#8fae67' : '#bababa');
     for (const record of tree.viewOriginals) {
       const material = record.material;
       material.color.copy(tint);
@@ -479,7 +499,7 @@ function applyView(tree) {
       if (record.emissive && material.emissive) material.emissive.setRGB(0, 0, 0);
       if (record.emissiveIntensity !== null) material.emissiveIntensity = 0;
       if (record.leaf) {
-        // The leaf map stays for its alpha cutout and grayscale shading.
+        // Keep the leaf map for its alpha cutout.
         material.vertexColors = false;
       } else {
         material.map = null;
@@ -596,7 +616,7 @@ function applyPreset(id) {
   pendingPresetThumbnail = customPreset && !customPreset.thumbnail ? id : null;
   const preserve = {
     backdrop: state.params.backdrop,
-    quality: state.params.quality,
+    quality: customPreset ? preset.params.quality : state.params.quality,
   };
   state.params = {
     ...preset.params,
@@ -749,7 +769,7 @@ function deleteCustomPreset(id) {
   ui.setActivePreset(state.presetId);
 }
 
-function surprise() {
+function surprise(locks) {
   // Surprise stays inside the active species: a conifer slot should never roll
   // a broadleaf tree, and vice versa.
   const species = state.params.species ?? 'broadleaf';
@@ -773,6 +793,7 @@ function surprise() {
   jitter('trunkRadius', 0.035);
   jitter('leafHue', 0.045);
   jitter('wind', 0.08);
+  for (const key of locks) params[key] = state.params[key];
 
   state.params = params;
   state.presetId = null;
@@ -951,14 +972,14 @@ function disposeThumbnailLab() {
   thumbnailLab = null;
 }
 
-async function renderPresetThumbnail(preset) {
+async function renderPresetThumbnail(preset, { fullDetail = false } = {}) {
   const lab = getThumbnailLab();
   if (!lab) return null;
-  // Same cheap settings the rail always used, so static and fallback art match.
+  // Use lighter geometry for the small fallback preview.
   const params = {
     ...preset.params,
-    quality: 'low',
-    leafDensity: Math.min(preset.params.leafDensity, 0.9),
+    quality: fullDetail ? preset.params.quality : 0,
+    leafDensity: fullDetail ? preset.params.leafDensity : Math.min(preset.params.leafDensity, 0.9),
     wind: 0,
   };
   const tree = await generateTree(params);

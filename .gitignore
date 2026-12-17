@@ -5,6 +5,9 @@ node_modules/
 dist/
 .vite/
 
+# Private working notes, development logs and preset archives
+/docs/
+
 # Local env / editor
 *.local
 .env

@@ -43,18 +43,22 @@ function buildFrond(params, trunk, rng, azimuth, length, layer) {
   };
 
   // Three swept V cuts leave broad panels and an uninterrupted spear point.
-  const rows = [{ t: 0 }, { t: 0.13 }, { t: 0.24 }];
+  const rows = [{ t: 0 }];
+  if (params.quality >= 35) rows.push({ t: 0.13 });
+  if (params.quality >= 75) rows.push({ t: 0.24 });
   if (bud) rows.push({ t: 0.42 }, { t: 0.65 });
   else {
     for (const t of [0.33, 0.53, 0.72]) {
       rows.push({ t }, { t: t + 0.037, cut: true }, { t: t + 0.093 });
     }
   }
-  rows.push({ t: 0.85 }, { t: 0.94 });
+  if (params.quality >= 85) rows.push({ t: 0.85 });
+  if (params.quality >= 15) rows.push({ t: 0.94 });
 
   // Cross-section starts at the left edge and runs over the bright face,
   // around the right bevel, and under the blade back to the left edge.
-  const section = [
+  // Drop the bevels first, keeping both faces, the central fold and every notch.
+  const section = params.quality < 50 ? [[-1, 0], [0, 1], [1, 0], [0, -1]] : [
     [-1, 0], [-0.86, 1], [0, 1], [0.86, 1],
     [1, 0], [0.86, -1], [0, -1], [-0.86, -1],
   ];

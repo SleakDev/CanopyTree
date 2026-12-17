@@ -5,6 +5,10 @@ stylized tree studio.
 
 ## Project at a glance
 
+- Keep `docs/` local only. Use it for the roadmap, development log, tree comparisons
+  and preset backups. Never stage, commit, push or link its contents from public files.
+  Store the public README screenshot at `assets/canopytree-screenshot.png`.
+
 - **What it is:** a browser-based, deterministic tree generator and product-style
   studio UI. A seed plus shape parameters produce a buttressed trunk, forked limbs,
   instanced foliage, and a lit studio backdrop. Users tune the tree, save/share looks,
@@ -177,10 +181,14 @@ same skeleton shape so bark, voxel, wind, PNG, and GLB keep working unchanged:
   Preview modes can detach maps from live materials, which is why `viewOriginals` is
   also scanned during disposal.
 - Stale async results must be disposed, not added to the scene.
-- Scene-only changes (`wind`, sun angles/intensity, `backdrop`, `groundProps`,
-  `quality`) avoid a full rebuild where possible. `groundProps` rebuilds only the
+- Scene-only changes (`wind`, sun angles/intensity, `backdrop`, `groundProps`)
+  avoid a full rebuild where possible. `groundProps` rebuilds only the
   decoration group, never the tree, and defaults to **on**; the Scene toggle restores
   the plain stage.
+- Scene → Mesh quality (`quality`, 0–100, step 5) keeps the preset selected but
+  rebuilds tree geometry. Preserve the High leaf count, anchors, seed streams and
+  ground composition at every setting. With voxels on, rebuild on release and
+  simplify the welded wood instead of changing the source shell.
 
 ### 4. Preview modes never affect exports or data
 
@@ -314,9 +322,9 @@ do not reintroduce viewport-dependent output.
   chevron pinned to its right; the row scrolls horizontally and filters built-in cards
   only. Saved looks stay visible after the built-ins. **Import** lives in the top bar
   beside Export. Collapsing hides only the preset rail; the chip row stays usable.
-- The view rail is a vertical stack. Collapsing slides it left off stage behind a
-  circular chevron handle (the mirror of the customize panel/Tune pattern), so the
-  rail's height never changes during the transition.
+- The View toolbar stacks Show, Shading, Fit tree and Spin vertically, switching to
+  a row on short screens. It slides left behind a labeled View button. Keep Fit tree
+  and Spin on the same handlers as F and T.
 - Pressing **H** hides the top bar, the customize panel, the Looks rail, and the view
   controls behind an opacity rule. Do not reintroduce entrance animations with
   `fill-mode: both` on those elements: the fill would pin opacity at 1 and break H.
@@ -346,6 +354,7 @@ Browser-local keys and their owners:
 | Key | Contents |
 | --- | --- |
 | `canopytree-view-v1` | Preview modes: hide leaves/branches, shading. |
+| `canopytree-view-collapsed` | Left View toolbar collapsed state. |
 | `canopytree-theme` | Light/dark interface theme. |
 | `canopytree-panel-collapsed` | Desktop panel collapsed / mobile sheet state. |
 | `canopytree-looks-collapsed` | Preset rail collapsed state. |

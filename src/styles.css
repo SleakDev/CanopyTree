@@ -533,11 +533,11 @@ a.icon-button {
   flex: 0 0 auto;
   align-items: center;
   gap: 2px;
-  width: 44px;
+  width: 68px;
   height: auto;
   padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 20px;
   box-sizing: border-box;
   background: var(--surface);
   box-shadow: var(--shadow-panel);
@@ -567,11 +567,13 @@ a.icon-button {
   display: none;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
+  gap: 3px;
+  height: 38px;
+  padding: 0 8px 0 13px;
+  font-size: 11px;
+  font-weight: 600;
   border: 1px solid var(--line);
-  border-radius: 50%;
+  border-radius: 99px;
   background: var(--surface);
   box-shadow: var(--shadow-panel);
   backdrop-filter: blur(24px) saturate(1.15);
@@ -585,13 +587,22 @@ a.icon-button {
 }
 
 .view-fab svg {
-  width: 18px;
-  height: 18px;
+  width: 15px;
+  height: 15px;
+}
+
+.view-fab.is-active::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-right: 3px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 #view-controls.is-collapsed + .view-fab {
   display: inline-flex;
-  animation: fade-in 0.3s var(--ease) both;
+  animation: fade-in 0.3s var(--ease) backwards;
 }
 
 .view-rail {
@@ -601,25 +612,42 @@ a.icon-button {
   gap: 2px;
 }
 
+.view-divider {
+  width: 32px;
+  height: 1px;
+  margin: 3px 0;
+  background: var(--line-strong);
+}
+
 .view-icon,
 .view-collapse {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
+  gap: 4px;
+  width: 56px;
+  height: 48px;
+  border-radius: 13px;
+  font-size: 10px;
+  font-weight: 550;
   color: var(--muted);
   transition: background 0.16s ease, color 0.16s ease;
 }
 
+.view-collapse {
+  height: 32px;
+}
+
 .view-icon:hover,
-.view-collapse:hover {
+.view-collapse:hover,
+.view-icon[aria-expanded="true"] {
   background: var(--sunken);
   color: var(--ink);
 }
 
-.view-icon.is-active {
+.view-icon.is-active,
+.view-icon[aria-pressed="true"] {
   background: var(--accent-soft);
   color: var(--accent-strong);
 }
@@ -654,7 +682,7 @@ a.icon-button {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 158px;
+  width: 172px;
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -667,8 +695,29 @@ a.icon-button {
   display: none;
 }
 
+.view-popover strong {
+  padding: 6px 10px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
 #view-shading-menu {
-  top: 40px;
+  top: 50px;
+}
+
+.view-popover kbd {
+  margin-left: auto;
+}
+
+.view-popover > button::before {
+  content: '';
+  width: 12px;
+  text-align: center;
+}
+
+.view-popover > button.is-active::before {
+  content: '✓';
 }
 
 .view-popover > button,
@@ -677,10 +726,10 @@ a.icon-button {
   align-items: center;
   gap: 9px;
   width: 100%;
-  height: 32px;
+  height: 36px;
   padding: 0 10px;
   border-radius: 9px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 550;
   text-align: left;
   color: var(--muted);
@@ -708,6 +757,72 @@ a.icon-button {
   flex: 1;
 }
 
+@media (pointer: coarse), (max-width: 599px) {
+  .view-popover > button,
+  .view-check,
+  .view-collapse,
+  .view-fab {
+    height: 44px;
+  }
+}
+
+@media (min-width: 600px) and (max-width: 640px) and (min-height: 600px) {
+  .view-popover {
+    width: 150px;
+  }
+}
+
+@media (max-width: 350px) {
+  #view-visibility-menu {
+    top: 50px;
+  }
+}
+
+@media (max-height: 520px) {
+  .view-controls,
+  .view-rail {
+    flex-direction: row;
+    width: auto;
+  }
+
+  .view-icon,
+  .view-collapse {
+    width: 44px;
+    height: 44px;
+  }
+
+  .view-icon span {
+    font-size: 9px;
+  }
+
+  .view-divider {
+    width: 1px;
+    height: 24px;
+    margin: 0 2px;
+  }
+
+  .view-popover,
+  #view-shading-menu {
+    top: calc(100% + 6px);
+    left: 0;
+    max-height: calc(100dvh - 160px);
+    overflow-y: auto;
+  }
+
+  .view-popover > * {
+    flex-shrink: 0;
+  }
+}
+
+@media (max-height: 520px) and (min-width: 550px) {
+  .view-popover,
+  #view-shading-menu {
+    top: 0;
+    left: calc(100% + 8px);
+    max-height: max(96px, calc(100dvh - var(--looks-height, 160px) - 88px));
+  }
+}
+
 .control {
   position: relative;
   margin-bottom: 14px;
@@ -723,6 +838,86 @@ a.icon-button {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 4px;
+}
+
+.variation-bar,
+.variation-actions,
+.control:not([hidden]):has(> .variation-actions) {
+  display: flex;
+  align-items: center;
+}
+
+.variation-bar {
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+}
+
+.variation-bar button,
+.variation-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--muted);
+}
+
+.variation-bar button {
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.variation-actions button {
+  width: 28px;
+}
+
+.variation-bar svg,
+.variation-actions svg {
+  width: 16px;
+  height: 16px;
+}
+
+.variation-actions button:hover:enabled,
+.variation-bar button:hover:enabled {
+  color: var(--ink);
+  background: var(--sunken);
+}
+
+.variation-bar [data-action="group"],
+.variation-actions [aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+[aria-pressed="false"] .lock-clasp,
+[aria-pressed="true"] .open-clasp {
+  display: none;
+}
+
+.control-head:has(.variation-actions) {
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 0;
+}
+
+.control-head:has(.variation-actions) .control-value {
+  margin-left: auto;
+}
+
+.control:has(.variation-actions) {
+  margin-bottom: 9px;
+}
+
+@media (pointer: coarse), (max-width: 599px) {
+  .variation-bar button,
+  .variation-actions button {
+    min-width: 40px;
+    min-height: 40px;
+  }
 }
 
 .control-label {
@@ -767,6 +962,13 @@ a.icon-button {
 
 .control-toggle:disabled:hover .control-toggle-label {
   color: var(--ink-soft);
+}
+
+.quality-scale {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 10px;
 }
 
 .control-value {

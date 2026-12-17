@@ -49,6 +49,7 @@ export function createUI(options) {
     getParams,
     getPresetId,
     onParamChange,
+    onRandomize,
     onSeedChange,
     onRegenerate,
     onPresetSelect,
@@ -76,6 +77,8 @@ export function createUI(options) {
     viewControls: document.getElementById('view-controls'),
     viewFab: document.getElementById('view-fab'),
     viewCollapse: document.getElementById('view-collapse'),
+    viewFit: document.getElementById('view-fit'),
+    viewRotate: document.getElementById('view-rotate'),
     viewVisibility: document.getElementById('view-visibility-button'),
     viewShading: document.getElementById('view-shading-button'),
     viewVisibilityMenu: document.getElementById('view-visibility-menu'),
@@ -280,6 +283,14 @@ export function createUI(options) {
     input.setAttribute('aria-label', meta.label);
 
     wrapper.append(head, input);
+    if (key === 'quality') {
+      const scale = document.createElement('div');
+      scale.className = 'quality-scale';
+      scale.setAttribute('aria-hidden', 'true');
+      scale.innerHTML = '<span>Low</span><span>Medium</span><span>High</span>';
+      wrapper.append(scale);
+      input.setAttribute('aria-description', meta.hint);
+    }
 
     const paint = (value) => {
       const numeric = clampParam(key, Number(value));
@@ -303,11 +314,11 @@ export function createUI(options) {
     });
 
     wrapper.addEventListener('dblclick', (event) => {
-      if (event.target === input) return;
+      if (event.target === input || event.target.closest('button')) return;
       const value = DEFAULTS[key];
       paint(value);
       onParamChange(key, value, 'commit');
-      markCustom();
+      if (!SCENE_ONLY.has(key)) markCustom();
     });
 
     wrapper._update = paint;
@@ -324,10 +335,12 @@ export function createUI(options) {
     if (dom.viewLeaves) dom.viewLeaves.checked = !viewState.hideLeaves;
     if (dom.viewBranches) dom.viewBranches.checked = !viewState.hideBranches;
     if (dom.viewGround) dom.viewGround.checked = Boolean(getParams().groundProps);
-    dom.viewVisibility?.classList.toggle(
-      'is-active',
-      viewState.hideLeaves || viewState.hideBranches || !getParams().groundProps,
-    );
+    const visibilityChanged = viewState.hideLeaves || viewState.hideBranches || !getParams().groundProps;
+    const active = visibilityChanged || viewState.shading !== 'natural' || autoRotate;
+    dom.viewFab.classList.toggle('is-active', active);
+    dom.viewFab.setAttribute('aria-label', active ? 'Expand view controls, custom view active' : 'Expand view controls');
+    dom.viewRotate.setAttribute('aria-pressed', String(autoRotate));
+    dom.viewVisibility?.classList.toggle('is-active', visibilityChanged);
     dom.viewShading?.classList.toggle('is-active', viewState.shading !== 'natural');
     for (const button of dom.viewShadingMenu?.querySelectorAll('[data-shading]') ?? []) {
       const active = button.dataset.shading === viewState.shading;
@@ -362,6 +375,76 @@ export function createUI(options) {
 
   /* ---------------------------------------------------------- build panels */
 
+  // Locks are editing preferences for this page, separate from the tree's values.
+  const locks = new Set();
+  const diceIcon = dom.seedDice.querySelector('svg').outerHTML;
+  const lockIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+    <rect x="5" y="10" width="14" height="11" rx="2.5"/>
+    <path d="M12 14v3"/>
+    <path class="lock-clasp" d="M16 10V7a4 4 0 0 0-8 0v3"/>
+    <path class="open-clasp" d="M16 10V6a4 4 0 0 0-8 0"/>
+  </svg>`;
+
+  function addVariationTools(panel, group) {
+    const bar = document.createElement('div');
+    bar.className = 'variation-bar';
+    bar.innerHTML = `
+      <button type="button" data-action="group" title="Randomize unlocked controls in this tab">${diceIcon} Randomize ${group.label}</button>
+      <button type="button" data-action="unlock" aria-label="Unlock all ${group.label} controls">Unlock all</button>`;
+    panel.prepend(bar);
+    for (const control of panel.querySelectorAll('.control')) {
+      const { label } = PARAM_META[control.dataset.controlKey];
+      const actions = document.createElement('div');
+      actions.className = 'variation-actions';
+      actions.innerHTML = `
+        <button type="button" data-action="roll" aria-label="Randomize ${label}" title="Randomize ${label}">${diceIcon}</button>
+        <button type="button" data-action="lock" aria-label="Lock ${label} against randomization">${lockIcon}</button>`;
+      const head = control.querySelector('.control-head');
+      if (head) head.append(actions);
+      else control.querySelector('.control-toggle').after(actions);
+    }
+
+    panel.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-action]');
+      if (!button || button.disabled) return;
+      const key = button.closest('.control')?.dataset.controlKey;
+      const keys = visibleKeys(panel);
+      switch (button.dataset.action) {
+        case 'lock':
+          if (locks.has(key)) locks.delete(key);
+          else locks.add(key);
+          break;
+        case 'unlock':
+          for (const item of keys) locks.delete(item);
+          break;
+        case 'roll':
+        case 'group':
+          onRandomize(keys.filter((item) => (!key || item === key) && !locks.has(item)));
+          dismissHint();
+          return;
+      }
+      paintLocks(panel);
+    });
+  }
+
+  function visibleKeys(panel) {
+    return [...panel.querySelectorAll('.control:not([hidden])')].map((row) => row.dataset.controlKey);
+  }
+
+  function paintLocks(panel) {
+    const keys = visibleKeys(panel);
+    for (const key of keys) {
+      const control = panel.querySelector(`[data-control-key="${key}"]`);
+      const locked = locks.has(key);
+      const lock = control.querySelector('[data-action="lock"]');
+      lock.setAttribute('aria-pressed', String(locked));
+      lock.title = locked ? 'Unlock for randomization' : 'Keep value when randomizing or using Surprise me';
+      control.querySelector('[data-action="roll"]').disabled = locked;
+    }
+    panel.querySelector('[data-action="group"]').disabled = keys.every((key) => locks.has(key));
+    panel.querySelector('[data-action="unlock"]').disabled = !keys.some((key) => locks.has(key));
+  }
+
   for (const group of PARAM_GROUPS) {
     const tab = document.createElement('button');
     tab.type = 'button';
@@ -382,6 +465,7 @@ export function createUI(options) {
     for (const key of new Set([...group.controls, ...(group.palmControls ?? [])])) {
       panel.appendChild(makeControl(key));
     }
+    if (group.randomizable) addVariationTools(panel, group);
     dom.paramPanel.appendChild(panel);
   }
 
@@ -526,7 +610,7 @@ export function createUI(options) {
     <span class="look-name">Surprise me</span>
   `;
   surprise.addEventListener('click', () => {
-    onSurprise();
+    onSurprise(locks);
     dismissHint();
   });
   dom.presetRail.appendChild(surprise);
@@ -695,6 +779,7 @@ export function createUI(options) {
 
   function setViewCollapsed(collapsed, { focus = false } = {}) {
     dom.viewControls?.classList.toggle('is-collapsed', collapsed);
+    dom.viewFab.setAttribute('aria-expanded', String(!collapsed));
     // `inert` keeps the off-stage rail out of the tab order without using
     // visibility, which would suppress the slide transition on expand.
     if (dom.viewControls) dom.viewControls.inert = collapsed;
@@ -707,8 +792,13 @@ export function createUI(options) {
     }
     if (collapsed) closeViewMenus();
     if (focus) {
+      try {
+        localStorage.setItem('canopytree-view-collapsed', collapsed ? '1' : '0');
+      } catch {
+        /* storage can be unavailable */
+      }
       requestAnimationFrame(() => {
-        (collapsed ? dom.viewFab : dom.viewCollapse)?.focus({ preventScroll: true });
+        (collapsed ? dom.viewFab : dom.viewVisibility)?.focus({ preventScroll: true });
       });
     }
   }
@@ -721,8 +811,29 @@ export function createUI(options) {
     setViewCollapsed(false, { focus: true });
   });
 
-  // Start folded so the View pill stays out of the way until it is needed.
-  setViewCollapsed(true);
+  let viewCollapsed = true;
+  try {
+    viewCollapsed = localStorage.getItem('canopytree-view-collapsed') !== '0';
+  } catch {
+    /* storage can be unavailable */
+  }
+  setViewCollapsed(viewCollapsed);
+
+  function fitTree() {
+    closeViewMenus();
+    frameHandler?.();
+  }
+
+  function toggleTurntable() {
+    closeViewMenus();
+    autoRotate = !autoRotate;
+    onToggleTurntable?.(autoRotate);
+    paintViewControls();
+    showToast(autoRotate ? 'Turntable on' : 'Turntable off');
+  }
+
+  dom.viewFit.addEventListener('click', fitTree);
+  dom.viewRotate.addEventListener('click', toggleTurntable);
 
   dom.viewVisibility?.addEventListener('click', (event) => {
     event.stopPropagation();
@@ -1550,14 +1661,15 @@ export function createUI(options) {
       updateState(key, params[key]);
     }
     for (const group of PARAM_GROUPS) {
-      if (!group.palmControls) continue;
-      const keys = params.species === 'palm' ? group.palmControls : group.controls;
+      const panel = document.getElementById(`panel-${group.id}`);
+      const keys = params.species === 'palm' && group.palmControls ? group.palmControls : group.controls;
       const tab = document.getElementById(`tab-${group.id}`);
       tab.hidden = keys.length === 0;
       if (tab.hidden && activeTab === group.id) selectTab('trunk');
-      for (const control of document.getElementById(`panel-${group.id}`).children) {
+      for (const control of panel.querySelectorAll('.control')) {
         control.hidden = !keys.includes(control.dataset.controlKey);
       }
+      if (group.randomizable) paintLocks(panel);
     }
     paintViewControls();
     dom.seedInput.value = params.seed;
@@ -1587,7 +1699,7 @@ export function createUI(options) {
   }
 
   function renderStats(nextStats) {
-    dom.stats.textContent = `${numberFormat.format(nextStats.leaves)} ${nextStats.foliageLabel}`;
+    dom.stats.textContent = `${numberFormat.format(nextStats.leaves)} ${nextStats.foliageLabel} · ${numberFormat.format(nextStats.triangles)} tris`;
     dom.time.textContent = `${Math.round(nextStats.ms)} ms`;
   }
 
@@ -1644,7 +1756,7 @@ export function createUI(options) {
     } else if (key === 's') {
       requestSeed(randomSeed());
     } else if (key === 'f') {
-      frameHandler?.();
+      fitTree();
     } else if (key === 'h') {
       setUIHidden(!uiHidden);
     } else if (key === 'n') {
@@ -1652,9 +1764,7 @@ export function createUI(options) {
     } else if (key === 'm') {
       toggleLooksRail();
     } else if (key === 't') {
-      autoRotate = !autoRotate;
-      onToggleTurntable?.(autoRotate);
-      showToast(autoRotate ? 'Turntable on' : 'Turntable off');
+      toggleTurntable();
     } else if (event.key === '?') {
       openHelp();
     } else if (/^[1-9]$/.test(event.key)) {

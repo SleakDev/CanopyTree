@@ -8,11 +8,8 @@ const TAU = Math.PI * 2;
 const LEAF_LENGTH = 0.52;
 const LEAF_HALF_WIDTH = 0.152;
 
-const QUALITY = {
-  low: { rosettes: 250, leafRows: 4 },
-  medium: { rosettes: 440, leafRows: 5 },
-  high: { rosettes: 620, leafRows: 7 },
-};
+// Keep the original High anchor budget independent of blade tessellation.
+const BASE_ROSETTES = 620;
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -325,7 +322,7 @@ function createLeafGeometry(rows, curl = 0.3, fold = 0) {
   // a strongly cupped, tip-curled blade.
   const edgeCup = 0.007 + amount * 0.07;
   const lengthBend = amount * amount * 0.12;
-  const sections = Math.max(4, rows);
+  const sections = rows;
   const columns = 5;
   const positions = [];
   const uvs = [];
@@ -385,7 +382,7 @@ function createLeafGeometry(rows, curl = 0.3, fold = 0) {
 function createConiferBlade(rows = 9, curl = 0.9, fold = 0.024) {
   const length = 0.66;
   const maxHalfWidth = 0.1;
-  const sections = Math.max(6, rows);
+  const sections = rows;
   const columns = 5;
   const positions = [];
   const uvs = [];
@@ -542,7 +539,7 @@ function createWillowStrandBlade(capShare, rows, curl, fold) {
  * the dome. Each instance still has its own width, length and reach.
  */
 function createWillowFoliage(params, skeleton, seed) {
-  const quality = QUALITY[params.quality] ?? QUALITY.high;
+  const rows = Math.round(18 + 48 * params.quality / 100);
   const rng = new Rng(`${seed}:willow-foliage`);
   const crown = skeleton.crown;
   const anchors = collectWillowAnchors(params, skeleton, rng);
@@ -578,7 +575,7 @@ function createWillowFoliage(params, skeleton, seed) {
   let triangles = 0;
 
   for (const { capShare, curl, fold, entries } of groups.values()) {
-    const geometry = createWillowStrandBlade(capShare, 38 + quality.leafRows * 4, curl, fold);
+    const geometry = createWillowStrandBlade(capShare, rows, curl, fold);
     const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
     mesh.name = `willow-blades-${meshes.length}`;
     mesh.frustumCulled = false;
@@ -661,10 +658,20 @@ function createFollicleMaterial(params, uniforms, map) {
   };
   uniforms.push(windUniforms);
 
+  const grayPreview = () => !leafMaterial.vertexColors && !leafMaterial.wireframe;
   leafMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = windUniforms.uTime;
     shader.uniforms.uWind = windUniforms.uWind;
     shader.uniforms.uGust = windUniforms.uGust;
+
+    // Three.js still multiplies by instanceColor when vertexColors is off.
+    // Keep the map's alpha cutout, but use only the clay tint for Gray preview.
+    if (grayPreview()) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        'diffuseColor.rgb = diffuse;',
+      );
+    }
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -690,7 +697,7 @@ function createFollicleMaterial(params, uniforms, map) {
       );
   };
 
-  leafMaterial.customProgramCacheKey = () => 'tree-leaf-wind-v1';
+  leafMaterial.customProgramCacheKey = () => `tree-leaf-wind-v2:${grayPreview()}`;
   return leafMaterial;
 }
 
@@ -699,7 +706,9 @@ export function createFoliage(params, skeleton, seed, bark) {
   // Willow has its own mesh family: continuous hanging ribbons plus roof
   // shingles. It shares only the material, wind, and core helpers.
   if (skeleton.weeping) return createWillowFoliage(params, skeleton, seed);
-  const quality = QUALITY[params.quality] ?? QUALITY.high;
+  const leafRows = skeleton.needles
+    ? Math.round(3 + 6 * params.quality / 100)
+    : Math.round(2 + 5 * params.quality / 100);
   const rng = new Rng(`${seed}:foliage`);
   const noise = createNoise(`${seed}:foliage-noise`);
   const crown = skeleton.crown;
@@ -711,7 +720,7 @@ export function createFoliage(params, skeleton, seed, bark) {
     Math.cos(azimuth) * Math.cos(elevation),
   ).normalize();
 
-  const totalRosettes = Math.max(48, Math.round(quality.rosettes * params.leafDensity));
+  const totalRosettes = Math.max(48, Math.round(BASE_ROSETTES * params.leafDensity));
 
   // Coverage is the share of leaves that receive a deformation. The per-leaf
   // decision comes from the stateless noise field, not the rng stream, so
@@ -919,11 +928,11 @@ export function createFoliage(params, skeleton, seed, bark) {
     const curlBit = (variant & 1) !== 0;
     const foldBit = (variant & 2) !== 0;
     if (skeleton.needles) {
-      return createConiferBlade(quality.leafRows + 2, curlBit ? 1.05 : 0.85, foldBit ? 0.032 : 0.02);
+      return createConiferBlade(leafRows, curlBit ? 1.05 : 0.85, foldBit ? 0.032 : 0.02);
     }
     const curl = curlBit ? params.leafCurl : 0;
     const fold = foldBit ? params.leafFold : 0;
-    return createLeafGeometry(quality.leafRows, curl, fold);
+    return createLeafGeometry(leafRows, curl, fold);
   });
   const meshes = [];
   const slots = [];

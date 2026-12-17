@@ -265,12 +265,19 @@ function shadePalmBark(geometry, params, height, phase) {
   }
 }
 
+// Voxelization uses the same source surface at every quality. Reduce the
+// welded result instead, so a quality change cannot alter the voxel shell.
+function woodSegments(params, high, low, depth = 0) {
+  if (params.voxelize && depth <= Math.round(params.voxelDepth)) return high;
+  return Math.round(low + (high - low) * params.quality / 100);
+}
+
 /** Hand-built trunk so the buttress lobes stay locked to world-space angles. */
 function createTrunkGeometry(params, trunk, noise, seedPhase) {
   const willow = params.species === 'willow';
   const palm = params.species === 'palm';
-  const radialSegments = palm ? 14 : willow ? 64 : 40;
-  const rings = palm ? 160 : 96;
+  const radialSegments = woodSegments(params, palm ? 14 : willow ? 64 : 40, palm ? 8 : willow ? 16 : 12);
+  const rings = woodSegments(params, palm ? 160 : 96, palm ? 48 : 24);
   const curve = new THREE.CatmullRomCurve3(trunk.points, false, 'catmullrom', 0.45);
   const positions = [];
   const uvs = [];
@@ -441,8 +448,10 @@ function createBranchGeometry(branch, params, noise, seedPhase) {
   const curve = new THREE.CatmullRomCurve3(branch.points, false, 'catmullrom', 0.4);
   const length = Math.max(0.12, curve.getLength());
   const carved = params.species === 'willow' && branch.depth === 1;
-  const radialSegments = carved ? 24 : branch.depth === 1 ? 14 : branch.depth === 2 ? 10 : branch.depth === 3 ? 8 : 6;
-  const rings = clamp(Math.ceil(length * 7) + 3, 5, 22);
+  const sides = carved ? 24 : branch.depth === 1 ? 14 : branch.depth === 2 ? 10 : branch.depth === 3 ? 8 : 6;
+  const radialSegments = woodSegments(params, sides, Math.max(4, Math.ceil(sides / 3)), branch.depth);
+  const fullRings = clamp(Math.ceil(length * 7) + 3, 5, 22);
+  const rings = woodSegments(params, fullRings, Math.ceil(fullRings * 0.4), branch.depth);
   const positions = [];
   const uvs = [];
   const colors = [];
@@ -619,7 +628,8 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
   const center = bounds.getCenter(new THREE.Vector3());
   const extent = bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5);
   const footprint = Math.max(extent.x, extent.z);
-  const resolution = footprint > 1.15 ? 88 : footprint > 0.8 ? 72 : 64;
+  const fullResolution = footprint > 1.15 ? 88 : footprint > 0.8 ? 72 : 64;
+  const resolution = woodSegments(params, fullResolution, Math.ceil(fullResolution * 0.65));
   // The smooth union and bark relief can extend past the raw chains. Leave
   // empty samples on every side as MarchingCubes skips its outermost cells.
   extent.addScalar(blend + Math.max(...trunk.radii) * 0.12)
@@ -797,7 +807,7 @@ function smoothMin(a, b, k) {
  * instead of ending in a collar around the trunk, and the branch roots flow
  * into the trunk as one piece of wood.
  */
-function createForkSleeve(skeleton, noise) {
+function createForkSleeve(params, skeleton, noise) {
   const trunk = skeleton.trunk;
   const limbs = skeleton.branches.filter((branch) => branch.depth === 1);
   if (limbs.length < 2) return null;
@@ -824,7 +834,8 @@ function createForkSleeve(skeleton, noise) {
   const blend = Math.max(0.075, trunk.topRadius * 1.3, maxLimbRadius * 1.1);
   // Hide under the bark of the thickest tube at the joint, not just the trunk.
   const inset = Math.max(0.012, Math.max(trunk.topRadius, maxLimbRadius) * 0.22);
-  const resolution = radius > 0.75 ? 88 : radius > 0.55 ? 72 : 56;
+  const fullResolution = radius > 0.75 ? 88 : radius > 0.55 ? 72 : 56;
+  const resolution = woodSegments(params, fullResolution, Math.ceil(fullResolution * 0.65));
 
   const chains = [packChain(trunk.points, trunk.radii)];
   for (const limb of limbs) chains.push(packChain(limb.points, limb.radii));
@@ -1024,7 +1035,7 @@ export async function createBarkMesh(params, skeleton, seed) {
   // One blended skin over the primary fork hides the tube intersections. A
   // conifer has no single crotch -- its whorls join the leader at many heights
   // -- so the sleeve is skipped there.
-  const sleeve = skeleton.forkSleeve === false ? null : createForkSleeve(skeleton, noise);
+  const sleeve = skeleton.forkSleeve === false ? null : createForkSleeve(params, skeleton, noise);
   if (sleeve) coreParts.push(sleeve);
 
   let coreGeometry = mergeGeometries(coreParts, false);
@@ -1036,7 +1047,7 @@ export async function createBarkMesh(params, skeleton, seed) {
     const { voxelizeBark } = await import('./voxelize.js');
     const result = await voxelizeBark(coreGeometry, {
       resolution: params.voxelResolution,
-      meshDetail: params.voxelMeshDetail,
+      meshDetail: params.voxelMeshDetail * (0.3 + 0.7 * params.quality / 100),
       base: skeleton.trunk.points[0],
       noise,
       barkRidge: params.barkRidge,
