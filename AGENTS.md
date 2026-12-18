@@ -108,7 +108,7 @@ round-trips through presets and share links.
 
 ### 2a. Species are structural, and every one keeps the skeleton contract
 
-`state.params.species` is a normal `options` parameter (`broadleaf`, `conifer`, `willow`, `palm`,
+`state.params.species` is a normal `options` parameter (`broadleaf`, `conifer`, `willow`, `palm`, `savanna`, `deadwood`,
 and future families) and is **not** scene-only: changing it rebuilds the tree. It travels
 through presets, share links, and saved looks like any other value, and a missing value
 normalizes to `broadleaf`.
@@ -158,8 +158,15 @@ same skeleton shape so bark, voxel, wind, PNG, and GLB keep working unchanged:
   notched blades in `src/tree/palm.js`. Fronds and the optional coconut cluster use
   the same height-based wind as the trunk; fronds flex farther from the attachment.
   Both are authored meshes, so GLB export clones them directly.
-- `clusters: []` is valid when foliage anchors come from tiers instead of crown lobes;
-  the foliage builder must then supply its own core.
+- Savanna uses `src/tree/savanna.js` to grow leaders and secondary forks to the
+  centers of flat foliage pads. Keep tip rosettes off, fit the near rim in studio
+  and centered PNG views, and anchor thumbnail shadows to the trunk base.
+- Deadwood grows broken limbs in `src/tree/deadwood.js`. Its crown has no clusters
+  or core. Only intact twig tips carry optional buds, which follow the wood wind.
+  Bare trees return an empty foliage group and no leaf material. Skip foliage
+  when snapshotting materials and exporting GLBs for those trees.
+- `clusters: []` is also valid when conifer anchors come from tiers instead of
+  crown lobes; the foliage builder then supplies its own core.
 - Keep each species on its own `rng.fork(...)` label and consume randomness in a fixed
   order, or determinism breaks per species.
 - Add the species id to `SPECIES` in `state.js`; the chips, rail filtering, and
@@ -432,8 +439,8 @@ format changes.
 1. Add an entry to `PRESET_OVERRIDES` with `species`, `name`, `blurb`, `seed`, `tone`,
    and `values` (only overrides of `DEFAULTS`).
 2. Keep the order in mind; chips filter the rail by species, and `1`–`9` map to
-   positions **within the active species** (twenty-four built-ins today: eight broadleaf,
-   five conifer, six willow, five palm).
+   positions **within the active species**; `0` selects the tenth when available
+   (41 built-ins: eight broadleaf, five conifer, six willow, five palm, seven savanna, ten deadwood).
 3. Add its image path to `PRESET_THUMBNAILS` in `src/state.js`, then render the art with
    `__canopy.thumbnailData()` and save the result under `public/thumbs/<version>/`.
    Built-ins never generate thumbnails at runtime; only imported looks without art

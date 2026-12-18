@@ -274,7 +274,7 @@ export async function exportTreeGLB(tree, options = {}) {
     if (foliage.fronds) {
       addAuthoredMesh(foliage.fronds, 'Foliage', 'Fronds');
       if (foliage.coconuts) addAuthoredMesh(foliage.coconuts, 'Coconuts', 'Coconuts');
-    } else {
+    } else if (foliage.meshes.length) {
       const leafGeometry = bakeLeafMeshes(foliage.meshes);
       cloned.push(leafGeometry);
       const leafMaterial = new THREE.MeshStandardMaterial({

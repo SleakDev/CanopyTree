@@ -1,6 +1,6 @@
 # CanopyTree
 
-Design stylized 3D trees in your browser. Start with one of **24 presets**, shape the trunk and canopy, then export a **PNG** or a **GLB** with optional wind animation.
+Design stylized 3D trees in your browser. Start with one of **41 presets**, shape the trunk and canopy, then export a **PNG** or a **GLB** with optional wind animation.
 
 **[Open the studio](https://canopytree.sleakgames.com)** · [Tree families](#tree-families) · [Export](#export) · [Shortcuts](#shortcuts) · [Run locally](#run-locally)
 
@@ -10,19 +10,27 @@ Design stylized 3D trees in your browser. Start with one of **24 presets**, shap
 
 Choose a family above the **Looks** rail to browse its presets. Each family grows its own trunk, branches and foliage from a seed. The same seed and settings reproduce the same tree.
 
-| Broadleaf · 8 | Conifer · 5 | Willow · 6 | Palm · 5 |
-| :---: | :---: | :---: | :---: |
-| ![Reference Oak with a broad, rounded crown](public/thumbs/v10/reference.webp) | ![Silver Spruce with tiered branches](public/thumbs/v3/silver-spruce.webp) | ![Weeping Willow with hanging foliage](public/thumbs/v6/weeping-willow.webp) | ![Coconut Palm with arching fronds](public/thumbs/v8/coconut-palm.webp) |
-| **Reference Oak** | **Silver Spruce** | **Weeping Willow** | **Coconut Palm** |
-| Forked limbs and rounded leaf clusters | Tiers of folded needles around a central trunk | A bowed trunk and curtains of pointed leaves | A ringed trunk, notched fronds and optional coconuts |
+| Broadleaf · 8 | Conifer · 5 | Willow · 6 |
+| :---: | :---: | :---: |
+| ![Reference Oak with a broad, rounded crown](public/thumbs/v10/reference.webp) | ![Silver Spruce with tiered branches](public/thumbs/v3/silver-spruce.webp) | ![Weeping Willow with hanging foliage](public/thumbs/v6/weeping-willow.webp) |
+| **Reference Oak** | **Silver Spruce** | **Weeping Willow** |
+| Forked limbs and rounded leaf clusters | Tiers of folded needles around a central trunk | A bowed trunk and curtains of pointed leaves |
+
+| Palm · 5 | Savanna · 7 | Deadwood · 10 |
+| :---: | :---: | :---: |
+| ![Coconut Palm with arching fronds](public/thumbs/v8/coconut-palm.webp) | ![Umbrella Acacia with an open fork and flat canopy](public/thumbs/v11/umbrella-acacia.webp) | ![Haunted Oak with a hollow trunk and exposed roots](public/thumbs/v12/haunted-oak.webp) |
+| **Coconut Palm** | **Umbrella Acacia** | **Haunted Oak** |
+| A ringed trunk, notched fronds and optional coconuts | Angled boughs under flat foliage pads | Crooked branches, splintered tips and mossy roots |
 
 <details>
-<summary>All 24 presets</summary>
+<summary>All 41 presets</summary>
 
 - **Broadleaf:** Reference Oak, Silver Maple, Lush Broadleaf, Young Sapling, Windblown, Bonsai, Autumn, Cherry Blossom
 - **Conifer:** Silver Spruce, Blue Fir, Alpine Fir, Golden Spruce, Cedar Spire
 - **Willow:** Weeping Willow, Golden Willow, Willow Sapling, Riverbank Willow, Old Grove Willow, Copper Willow
 - **Palm:** Coconut Palm, Trade Wind Palm, Silver Palm, Golden Palm, Emerald Giant
+- **Savanna:** Umbrella Acacia, African Thorn, Golden Savanna, Windswept Acacia, Ancient Flat Top, Copper Veld, Highveld Acacia
+- **Deadwood:** Haunted Oak, Lightning Struck, Ancient Snag, Desert Skeleton, Fallen Elder, Winter Birch, Bog Stump, Ivory Fork, Gale Scar, Last Ember
 
 </details>
 
@@ -35,6 +43,14 @@ Choose a family above the **Looks** rail to browse its presets. Each family grow
 5. **Keep the result.** Choose **Save** to name the look in this browser, **Share** to copy a reproducible link, or **Export** to download an image or model.
 
 ### Explore variations
+
+Try **Savanna → Umbrella Acacia**. Increase **Crown → Scallop** to stagger the pads or lower it for a flatter skyline. Push **Asymmetry** toward either end to tilt the canopy, then adjust **Trunk → Lean** to follow the same direction.
+
+For a weathered tree, start with **Deadwood → Haunted Oak**:
+
+- **Trunk:** deepen the **Trunk hollow**, add **Moss** around the roots, or raise **Sun bleaching** for pale bark. **Fall angle** lowers the main stem toward the ground.
+- **Limbs:** increase **Breakage** to shorten branches and expose splintered ends. **Crown** controls the width, height and asymmetry of the remaining branches.
+- **Leaves:** raise **Leaf buds** to grow small clusters on intact twig tips. At zero, the tree is bare and its GLB contains only wood.
 
 | To change… | Use |
 | --- | --- |
@@ -90,7 +106,7 @@ For smoother branch junctions, enable **Voxel → Voxelize wood**. This rebuilds
 
 | Keys | Action |
 | --- | --- |
-| `1`–`9` | Choose a preset within the active family |
+| `1`–`9`, `0` | Choose a preset within the active family. `0` selects the tenth when available. |
 | `R` / `S` | Regenerate the current seed / try a new seed |
 | `Alt` + `←` / `Alt` + `→` | Previous / next seed |
 | `F` / `T` | Fit tree / toggle spin |
@@ -125,7 +141,7 @@ CanopyTree uses [three.js](https://threejs.org/), [Vite](https://vite.dev/) and 
 | --- | --- |
 | Settings | [state.js](src/state.js) defines parameters, presets, validation and share links. [ui.js](src/ui.js) builds controls from that metadata. |
 | Seed | [rng.js](src/rng.js) supplies independent random streams for each generation stage. [noise.js](src/noise.js) adds repeatable variation. |
-| Structure | [skeleton.js](src/tree/skeleton.js) lays out the trunk, branches and crown for each family. |
+| Structure | [skeleton.js](src/tree/skeleton.js) lays out each family. [savanna.js](src/tree/savanna.js) places umbrella pads and supporting forks. [deadwood.js](src/tree/deadwood.js) grows broken limbs and weathers the wood. |
 | Wood | [bark.js](src/tree/bark.js) builds the trunk, roots and joints. The optional [voxel pass](src/tree/voxelize.js) fills the wood volume, extracts a surface with marching cubes and welds vertices before simplification. |
 | Foliage | [foliage.js](src/tree/foliage.js) places instanced leaves, needles and willow strands. [palm.js](src/tree/palm.js) builds faceted fronds and coconuts. |
 | Assembly | [generate.js](src/tree/generate.js) groups meshes, measures bounds and counts triangles. [main.js](src/main.js) schedules rebuilds and discards stale results. |

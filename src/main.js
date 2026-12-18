@@ -158,14 +158,16 @@ window.addEventListener('resize', syncStageInsets);
 window.addEventListener('canopytree:layout', syncStageInsets);
 syncStageInsets();
 
-ui.registerFrameHandler(() => {
-  if (currentTree) {
-    viewer.frame(currentTree.bounds, {
-      bottomInset: stageBottomInset(),
-      topInset: stageTopInset(),
-    });
-  }
-});
+function frameStudioTree(tree) {
+  if (!tree) return;
+  viewer.frame(tree.bounds, {
+    bottomInset: stageBottomInset(),
+    topInset: stageTopInset(),
+    species: tree.skeleton.species,
+  });
+}
+
+ui.registerFrameHandler(() => frameStudioTree(currentTree));
 ui.setCustomPresets(customPresets);
 ui.syncParams(state.params, state.presetId);
 // The theme is restored from storage inside createUI, so apply the matching
@@ -191,7 +193,7 @@ if (import.meta.env.DEV) {
     export: exportCurrent,
     render: () => viewer.renderOnce(),
     frame: () => {
-      if (currentTree) viewer.frame(currentTree.bounds, { bottomInset: stageBottomInset(), topInset: stageTopInset() });
+      frameStudioTree(currentTree);
     },
     look: (position, target = [0, 3, 0]) => {
       viewer.camera.position.set(...position);
@@ -256,7 +258,7 @@ async function performRebuild() {
     applyGroundProps();
 
     if (frameTree) {
-      viewer.frame(nextTree.bounds, { bottomInset: stageBottomInset(), topInset: stageTopInset() });
+      frameStudioTree(nextTree);
     }
     applySun();
     viewer.renderOnce();
@@ -432,7 +434,7 @@ function snapshotViewMaterials(tree) {
   const entries = [
     { material: tree.bark.material, leaf: false },
     ...(tree.foliage.core ? [{ material: tree.foliage.core.material, leaf: false }] : []),
-    { material: tree.foliage.material, leaf: true },
+    ...(tree.foliage.material ? [{ material: tree.foliage.material, leaf: true }] : []),
     ...(tree.foliage.coconuts ? [{ material: tree.foliage.coconuts.material, leaf: true }] : []),
   ];
   return entries.map(({ material, leaf }) => ({
@@ -566,7 +568,7 @@ function captureCenteredPng(options) {
     // frame() measures the horizontal FOV, so match the output aspect first.
     camera.aspect = options.width / options.height;
     camera.updateProjectionMatrix();
-    viewer.frame(currentTree.bounds);
+    viewer.frame(currentTree.bounds, { species: currentTree.skeleton.species });
     return viewer.capture({
       scale: options.scale,
       width: options.width,
@@ -995,7 +997,9 @@ async function renderPresetThumbnail(preset, { fullDetail = false } = {}) {
       lab.sphere.center.y - lab.sphere.radius * 0.03,
       lab.sphere.center.z,
     );
-    lab.shadow.position.set(lab.sphere.center.x, 0.006, lab.sphere.center.z);
+    const offsetCrown = ['savanna', 'deadwood'].includes(tree.skeleton.species);
+    const base = offsetCrown ? tree.skeleton.trunk.points[0] : lab.sphere.center;
+    lab.shadow.position.set(base.x, 0.006, base.z);
     const baseRadius = Math.max(
       tree.bounds.max.x - tree.bounds.min.x,
       tree.bounds.max.z - tree.bounds.min.z,

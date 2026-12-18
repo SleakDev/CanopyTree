@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { weatherWood } from './deadwood.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
 import { Rng } from '../rng.js';
@@ -147,7 +148,7 @@ function clipGeometryToGround(geometry, groundY) {
 }
 
 /** A neutral, grayscale bark texture tinted by the material color. */
-function createBarkTexture(seed, softGrain = false) {
+function createBarkTexture(seed, softGrain = false, bleach = 0) {
   const width = 512;
   const height = 1024;
   const canvas = document.createElement('canvas');
@@ -233,6 +234,16 @@ function createBarkTexture(seed, softGrain = false) {
     ctx.fillRect(0, 0, width, height);
   }
 
+  if (bleach > 0) {
+    const scars = rng.fork('bleached-bark');
+    for (let i = 0; i < 95; i++) {
+      ctx.fillStyle = `rgba(50,39,31,${bleach ** 3 * scars.range(0.32, 0.95)})`;
+      ctx.beginPath();
+      ctx.ellipse(scars.range(0, width), scars.range(0, height), scars.range(6, 48),
+        scars.range(1, 5), scars.range(-0.12, 0.12), 0, TAU);
+      ctx.fill();
+    }
+  }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   // Mirror instead of repeat: the painted fibers do not tile edge-to-edge, and a
@@ -447,7 +458,7 @@ function orthonormal(tangent) {
 function createBranchGeometry(branch, params, noise, seedPhase) {
   const curve = new THREE.CatmullRomCurve3(branch.points, false, 'catmullrom', 0.4);
   const length = Math.max(0.12, curve.getLength());
-  const carved = params.species === 'willow' && branch.depth === 1;
+  const carved = (params.species === 'willow' || params.species === 'deadwood') && branch.depth === 1;
   const sides = carved ? 24 : branch.depth === 1 ? 14 : branch.depth === 2 ? 10 : branch.depth === 3 ? 8 : 6;
   const radialSegments = woodSegments(params, sides, Math.max(4, Math.ceil(sides / 3)), branch.depth);
   const fullRings = clamp(Math.ceil(length * 7) + 3, 5, 22);
@@ -497,7 +508,12 @@ function createBranchGeometry(branch, params, noise, seedPhase) {
       const y = center.y + (normal.y * Math.cos(theta) + binormal.y * Math.sin(theta)) * radial;
       const z = center.z + (normal.z * Math.cos(theta) + binormal.z * Math.sin(theta)) * radial;
 
-      positions.push(x, y, z);
+      // Splinter the final ring along its axis. Periodic teeth keep the UV
+      // seam closed and the fan cap seals the end for the voxel flood fill.
+      const splinter = branch.broken && i === rings
+        ? radius * (Math.sin(theta * 3 + seedPhase) * 0.62 + Math.cos(theta * 7) * 0.41)
+        : 0;
+      positions.push(x + tangent.x * splinter, y + tangent.y * splinter, z + tangent.z * splinter);
       uvs.push((j / radialSegments) * 1.4, t * length * 0.55 + seedPhase * 0.01);
       const shade = 0.78 + (ridge * 0.5 + 0.5) * 0.22;
       colors.push(shade, shade, shade);
@@ -531,7 +547,8 @@ function createBranchGeometry(branch, params, noise, seedPhase) {
   const capIndex = positions.length / 3;
   positions.push(tipCenter.x, tipCenter.y, tipCenter.z);
   uvs.push(0.5, 1);
-  colors.push(0.62, 0.62, 0.62);
+  if (branch.broken) colors.push(1.65, 1.32, 0.88);
+  else colors.push(0.62, 0.62, 0.62);
   const lastRing = rings * stride;
   for (let j = 0; j < radialSegments; j++) {
     indices.push(lastRing + j, lastRing + j + 1, capIndex);
@@ -588,7 +605,8 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
   for (let i = 0; i < rootCount; i++) {
     const angle = (TAU * i - phase) / rootCount + rootRng.range(-0.16, 0.16) * (TAU / rootCount);
     const thick = params.trunkRadius * rootRng.range(0.38, 0.5) * flareScale;
-    const reach = params.trunkRadius * rootRng.range(1.35, 1.65) * flareScale * (willow ? 1.14 : 1);
+    const reach = params.trunkRadius * rootRng.range(1.35, 1.65) * flareScale
+      * (params.species === 'deadwood' ? 1.66 : willow ? 1.14 : 1);
     const ankle = (palm ? 0.28 + params.trunkRadius * 0.21 : 0.4 + params.trunkRadius * 0.35)
       * rootRng.range(0.82, 1.12);
     const top = ankle + params.trunkRadius * rootRng.range(0.7, 1.0);
@@ -617,6 +635,15 @@ function createRootSleeve(params, skeleton, noise, phase, rng) {
       thick * (willow ? 0.64 : 0.82),
       thick * (willow ? 0.19 : 0.38),
     ];
+    if (params.species === 'deadwood') {
+      const bend = rootRng.fork(`toe-${i}`).range(-0.22, 0.22) * reach;
+      points.splice(3, 0, new THREE.Vector3(
+        base.x + ca * reach * 0.68 - sa * bend, thick * 0.86, base.z + sa * reach * 0.68 + ca * bend,
+      ));
+      radii.splice(3, 0, thick * 0.65);
+      radii[4] = thick * 0.37;
+      radii[5] = thick * 0.13;
+    }
     addChain(points, radii);
   }
 
@@ -975,6 +1002,17 @@ function createBarkWind(params, height) {
   };
 }
 
+// Exposed Deadwood buds follow the same world-space displacement as the twig.
+export const woodWindGLSL = `
+  uniform float uSwayScale;
+  vec3 woodOffset(vec3 p, float weight) {
+    float phase = p.x * 0.45 + p.z * 0.38;
+    float sway = sin(uTime * 0.62 + phase) * 0.72 + sin(uTime * 1.05 + phase * 1.9) * 0.28;
+    sway *= uWind * uSwayScale;
+    sway += sin(uTime * 1.9 + phase) * uGust * uSwayScale * 0.45;
+    return vec3(sway, 0.0, cos(uTime * 0.48 + phase * 1.2) * uWind * uSwayScale * 0.58) * weight;
+  }`;
+
 export function applyBarkWind(material, wind, fronds = false) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = wind.uTime;
@@ -989,19 +1027,15 @@ export function applyBarkWind(material, wind, fronds = false) {
         uniform float uTime;
         uniform float uWind;
         uniform float uGust;
-        uniform float uSwayScale;
+        ${woodWindGLSL}
         ${fronds ? 'attribute float frondFlex;' : ''}`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        float woodPhase = position.x * 0.45 + position.z * 0.38;
-        float woodSway = sin(uTime * 0.62 + woodPhase) * 0.72 + sin(uTime * 1.05 + woodPhase * 1.9) * 0.28;
-        woodSway *= uWind * uSwayScale;
-        woodSway += sin(uTime * 1.9 + woodPhase) * uGust * uSwayScale * 0.45;
-        transformed.x += woodSway * bend;
-        transformed.z += cos(uTime * 0.48 + woodPhase * 1.2) * uWind * uSwayScale * 0.58 * bend;
+        transformed += woodOffset(position, bend);
         ${fronds ? `
+        float woodPhase = position.x * 0.45 + position.z * 0.38;
         // The rachis follows the trunk at its base and flexes toward the tip.
         transformed.y += (sin(uTime * 2.0 + woodPhase * 1.6) * uWind * 0.05
           + sin(uTime * 4.1 + woodPhase) * uGust * 0.07) * frondFlex;
@@ -1080,7 +1114,7 @@ export async function createBarkMesh(params, skeleton, seed) {
 
   const palm = params.species === 'palm';
   const softGrain = palm || params.species === 'willow';
-  const map = createBarkTexture(seed, softGrain);
+  const map = createBarkTexture(seed, softGrain, params.species === 'deadwood' ? params.bleach : 0);
   const bumpMap = map.clone();
   bumpMap.colorSpace = THREE.NoColorSpace;
   bumpMap.needsUpdate = true;
@@ -1095,6 +1129,10 @@ export async function createBarkMesh(params, skeleton, seed) {
   // The bend field goes on the final geometry, after clipping, merging, and the
   // optional voxel remesh, so every wood surface uses the same weight curve.
   if (palm) shadePalmBark(finalGeometry, params, skeleton.trunk.fork.y, phase);
+  if (params.species === 'deadwood') {
+    barkColor.setHSL(0.075, 0.26 * (1 - params.bleach), 0.32 + params.barkTone * 0.36 + params.bleach * 0.32, THREE.SRGBColorSpace);
+    weatherWood(finalGeometry, skeleton.trunk, params, noise);
+  }
   const barkHeight = applyBarkBend(finalGeometry);
 
   const material = new THREE.MeshStandardMaterial({

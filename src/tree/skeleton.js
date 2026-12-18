@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { growSavanna } from './savanna.js';
+import { growDeadwood } from './deadwood.js';
 
 const TAU = Math.PI * 2;
 const _up = new THREE.Vector3(0, 1, 0);
@@ -190,6 +192,11 @@ export function buildCrown(params, rng, noise) {
     });
   }
 
+  return measureCrown(params, center, clusters, crownBottom);
+}
+
+function measureCrown(params, center, clusters, crownBottom) {
+  const height = params.crownHeight;
   let minY = Infinity;
   let maxY = -Infinity;
   let minX = Infinity;
@@ -833,6 +840,19 @@ function buildPalmSkeleton(params, rng, noise) {
 }
 
 export function buildSkeleton(params, rng, noise) {
+  if (params.species === 'deadwood') {
+    const stream = rng.fork('deadwood');
+    return growDeadwood(params, buildTrunk(params, stream.fork('trunk'), noise), stream);
+  }
+  if (params.species === 'savanna') {
+    const stream = rng.fork('savanna');
+    const trunk = buildTrunk(params, stream.fork('trunk'), noise);
+    const { center, clusters, branches, tips } = growSavanna(params, trunk, stream);
+    return {
+      species: 'savanna', trunk, branches, tips, tiers: [], needles: false, forkSleeve: true,
+      crown: measureCrown(params, center, clusters, trunk.fork.y),
+    };
+  }
   if (params.species === 'conifer') return buildConiferSkeleton(params, rng, noise);
   if (params.species === 'willow') return buildWillowSkeleton(params, rng, noise);
   if (params.species === 'palm') return buildPalmSkeleton(params, rng.fork('palm'), noise);

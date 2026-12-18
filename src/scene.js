@@ -277,7 +277,7 @@ export function createViewer(container) {
     }
   }
 
-  function frame(box, { bottomInset = 0, topInset = 0 } = {}) {
+  function frame(box, { bottomInset = 0, topInset = 0, species } = {}) {
     if (!box || box.isEmpty()) return;
     viewBox.copy(box);
     const size = box.getSize(new THREE.Vector3());
@@ -293,13 +293,21 @@ export function createViewer(container) {
     const heightScale = viewHeight / available;
     const fitHeight = (size.y * 0.5 * 1.06 * heightScale) / Math.tan(vFov / 2);
     const fitWidth = (Math.max(size.x, size.z) * 0.5 * 1.1) / Math.tan(hFov / 2);
-    const distance = Math.max(fitHeight, fitWidth);
+    // An umbrella reaches its full height near the camera, where perspective
+    // magnifies the rim. Reserve depth for that edge and balance the bare trunk.
+    const rim = species === 'savanna' ? size.z * 0.38 : 0;
+    // Deadwood has long exposed toes close to the camera and no canopy
+    // around the upper twigs to provide the usual breathing room.
+    const rootMargin = species === 'deadwood' ? size.z * 0.46 : 0;
+    const distance = Math.max(fitHeight + rim + rootMargin, fitWidth + rim * 0.5 + rootMargin * 0.65);
 
     const worldPerPixel = (2 * distance * Math.tan(vFov / 2)) / viewHeight;
     const target = center.clone();
     // Shift the composition so the trunk sits in the middle of the free band,
     // not the middle of the window.
     target.y += ((topInset - bottomInset) / 2) * worldPerPixel;
+    target.y += rim * Math.tan(vFov / 2) * 0.32;
+    if (species === 'deadwood') target.y -= size.y * 0.018;
 
     controls.target.copy(target);
     const direction = new THREE.Vector3(0.05, 0.025, 1).normalize();

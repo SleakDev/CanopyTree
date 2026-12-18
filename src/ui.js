@@ -462,7 +462,9 @@ export function createUI(options) {
     panel.id = `panel-${group.id}`;
     panel.dataset.panel = group.id;
     panel.hidden = group.id !== activeTab;
-    for (const key of new Set([...group.controls, ...(group.palmControls ?? [])])) {
+    const extra = group.deadwoodControls?.filter((key) => !group.controls.includes(key)) ?? [];
+    const keys = [...extra, ...group.controls, ...(group.palmControls ?? []), ...(group.deadwoodExtra ?? [])];
+    for (const key of new Set(keys)) {
       panel.appendChild(makeControl(key));
     }
     if (group.randomizable) addVariationTools(panel, group);
@@ -1128,7 +1130,7 @@ export function createUI(options) {
       ['Hide branches', ['B']],
       ['Gray shading', ['G']],
       ['Wireframe', ['W']],
-      ['Switch looks', ['1', '–', '9']],
+      ['Switch looks (0 for tenth)', ['1', '–', '9', '0']],
       ['Turntable', ['T']],
       ['Seed history', ['Alt', '← / →']],
     ];
@@ -1152,7 +1154,7 @@ export function createUI(options) {
     const note = document.createElement('div');
     note.className = 'help-note';
     note.textContent =
-      'Each tree is deterministic: the seed, species, and every slider create the same result. Species chips above the Looks rail switch between structural families, and each family carries its own presets. Copy a share link to keep a look, or export a PNG or GLB to take it elsewhere. View settings are preview-only and never reach exports. The Voxel tab rebuilds the wood as a seamless remesh; its blocky grid view is diagnostic only.';
+      `Explore ${PRESETS.length} presets across ${SPECIES.length} families above the Looks rail. Try Deadwood → Haunted Oak, then adjust Limbs → Breakage or add Leaf buds under Leaves. The same seed and settings reproduce your tree. Share copies a link; Export downloads a PNG or GLB. Hidden branches, hidden leaves, preview shading and the voxel grid stay out of exports.`;
     modal.appendChild(note);
 
     const links = document.createElement('div');
@@ -1241,8 +1243,8 @@ export function createUI(options) {
     glbBlock.hidden = true;
     glbBlock.innerHTML = `
       <div class="option-block">
-        <div class="option-label"><span>Geometry</span><span class="small-note">Leaf instances baked</span></div>
-        <p class="modal-sub" style="margin-top:0">A single optimized mesh with bark and foliage colors. Best for Blender, Unity, or three.js.</p>
+        <div class="option-label"><span>Geometry</span><span class="small-note">${stats.leaves ? 'Leaf instances baked' : 'Wood only'}</span></div>
+        <p class="modal-sub" style="margin-top:0">Textured wood${stats.leaves ? ' and foliage' : ''} for Blender, Unity, or three.js.</p>
       </div>
       <div class="option-block">
         <div class="option-label">
@@ -1662,7 +1664,9 @@ export function createUI(options) {
     }
     for (const group of PARAM_GROUPS) {
       const panel = document.getElementById(`panel-${group.id}`);
-      const keys = params.species === 'palm' && group.palmControls ? group.palmControls : group.controls;
+      let keys = group.controls;
+      if (params.species === 'palm') keys = group.palmControls ?? keys;
+      if (params.species === 'deadwood') keys = group.deadwoodControls ?? [...keys, ...(group.deadwoodExtra ?? [])];
       const tab = document.getElementById(`tab-${group.id}`);
       tab.hidden = keys.length === 0;
       if (tab.hidden && activeTab === group.id) selectTab('trunk');
@@ -1688,7 +1692,7 @@ export function createUI(options) {
     dom.loadingVeil?.setAttribute('aria-hidden', busy ? 'false' : 'true');
     if (busy) {
       const params = getParams();
-      const growth = params.species === 'palm' ? 'Growing fronds…' : 'Growing leaves…';
+      const growth = params.species === 'deadwood' ? 'Shaping wood…' : params.species === 'palm' ? 'Growing fronds…' : 'Growing leaves…';
       const label = params.voxelize ? 'Voxelizing wood…' : growth;
       dom.stats.textContent = label;
       dom.time.textContent = '';
@@ -1699,7 +1703,8 @@ export function createUI(options) {
   }
 
   function renderStats(nextStats) {
-    dom.stats.textContent = `${numberFormat.format(nextStats.leaves)} ${nextStats.foliageLabel} · ${numberFormat.format(nextStats.triangles)} tris`;
+    const count = nextStats.leaves ? `${numberFormat.format(nextStats.leaves)} ${nextStats.foliageLabel}` : `${nextStats.branches} limbs`;
+    dom.stats.textContent = `${count} · ${numberFormat.format(nextStats.triangles)} tris`;
     dom.time.textContent = `${Math.round(nextStats.ms)} ms`;
   }
 
@@ -1767,9 +1772,9 @@ export function createUI(options) {
       toggleTurntable();
     } else if (event.key === '?') {
       openHelp();
-    } else if (/^[1-9]$/.test(event.key)) {
+    } else if (/^[0-9]$/.test(event.key)) {
       const visible = PRESETS.filter((preset) => preset.species === activeSpecies);
-      const preset = visible[Number(event.key) - 1];
+      const preset = visible[event.key === '0' ? 9 : Number(event.key) - 1];
       if (preset) onPresetSelect(preset.id);
     } else if (key === 'e') {
       openExport();

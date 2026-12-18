@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng, hashString } from '../rng.js';
 import { createNoise } from '../noise.js';
 import { createPalmFoliage } from './palm.js';
+import { woodWindGLSL } from './bark.js';
 
 const TAU = Math.PI * 2;
 const LEAF_LENGTH = 0.52;
@@ -643,7 +644,7 @@ function leafHue(params, exposure, variation) {
   return base + (1 - exposure) * 16 + variation;
 }
 
-function createFollicleMaterial(params, uniforms, map) {
+function createFollicleMaterial(params, uniforms, map, twigWind = null) {
   const leafMaterial = new THREE.MeshLambertMaterial({
     map,
     alphaTest: 0.45,
@@ -663,6 +664,7 @@ function createFollicleMaterial(params, uniforms, map) {
     shader.uniforms.uTime = windUniforms.uTime;
     shader.uniforms.uWind = windUniforms.uWind;
     shader.uniforms.uGust = windUniforms.uGust;
+    if (twigWind) shader.uniforms.uSwayScale = twigWind.uSwayScale;
 
     // Three.js still multiplies by instanceColor when vertexColors is off.
     // Keep the map's alpha cutout, but use only the clay tint for Gray preview.
@@ -679,12 +681,19 @@ function createFollicleMaterial(params, uniforms, map) {
         `#include <common>
         uniform float uTime;
         uniform float uWind;
-        uniform float uGust;`,
+        uniform float uGust;
+        ${twigWind ? woodWindGLSL : ''}`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         #ifdef USE_INSTANCING
+          ${twigWind ? `
+          vec3 tip = instanceMatrix[3].xyz;
+          float top = uSwayScale / 0.0085;
+          float height = pow(clamp((tip.y - 0.05) / (top * 0.92), 0.0, 1.0), 2.2);
+          float reach = 0.85 + 0.15 * clamp(length(tip.xz) / (top * 0.32), 0.0, 1.0);
+          transformed += inverse(mat3(instanceMatrix)) * woodOffset(tip, height * reach);` : ''}
           float swayPhase = instanceMatrix[3].x * 1.7 + instanceMatrix[3].y * 2.3 + instanceMatrix[3].z * 1.1;
           float bendAmount = clamp(position.y * 1.42, 0.0, 1.0);
           bendAmount *= bendAmount;
@@ -697,7 +706,7 @@ function createFollicleMaterial(params, uniforms, map) {
       );
   };
 
-  leafMaterial.customProgramCacheKey = () => `tree-leaf-wind-v2:${grayPreview()}`;
+  leafMaterial.customProgramCacheKey = () => `tree-leaf-wind-v2:${grayPreview()}:${!!twigWind}`;
   return leafMaterial;
 }
 
@@ -709,7 +718,9 @@ export function createFoliage(params, skeleton, seed, bark) {
   const leafRows = skeleton.needles
     ? Math.round(3 + 6 * params.quality / 100)
     : Math.round(2 + 5 * params.quality / 100);
-  const rng = new Rng(`${seed}:foliage`);
+  const savanna = skeleton.species === 'savanna';
+  const deadwood = skeleton.species === 'deadwood';
+  const rng = new Rng(deadwood || savanna ? `${seed}:${skeleton.species}-foliage` : `${seed}:foliage`);
   const noise = createNoise(`${seed}:foliage-noise`);
   const crown = skeleton.crown;
   const azimuth = THREE.MathUtils.degToRad(params.sunAzimuth);
@@ -755,7 +766,26 @@ export function createFoliage(params, skeleton, seed, bark) {
   const anchors = [];
   const fork = skeleton.trunk.fork;
 
-  if (skeleton.needles) {
+  if (deadwood) {
+    // Rank viable twig tips independently of leaf shape and mesh quality.
+    const buds = rng.fork('buds');
+    const sites = skeleton.tips.filter((tip) => !tip.broken)
+      .map((tip) => ({ tip, rank: buds.float() })).sort((a, b) => a.rank - b.rank);
+    const count = Math.ceil(sites.length * params.budCover);
+    for (const { tip } of sites.slice(0, count)) {
+      anchors.push({
+        position: tip.position, normal: tip.direction, size: buds.range(0.62, 0.93),
+        leafCount: Math.round(params.rosetteLeaves), kind: 'tip',
+        exposureOffset: 0.12, hueShift: buds.range(-6, 6),
+      });
+    }
+    if (!anchors.length) {
+      return {
+        mesh: new THREE.Group(), meshes: [], core: null, material: null, anchors,
+        vertices: 0, triangles: 0, uniforms: [], leafCount: 0, rosetteCount: 0,
+      };
+    }
+  } else if (skeleton.needles) {
     collectConiferAnchors(anchors, params, skeleton, crown, rng);
   } else {
   const rayDirection = new THREE.Vector3();
@@ -876,7 +906,8 @@ export function createFoliage(params, skeleton, seed, bark) {
   // A second, sparser layer of rosettes sits at the outer branch tips. Real
   // trees put their youngest, brightest leaves there, and these stars give the
   // canopy its characteristic sprigged silhouette.
-  const tips = skeleton.needles ? [] : skeleton.tips ?? [];
+  // Savanna twigs terminate inside pads. Extra tip stars break the flat skyline.
+  const tips = skeleton.needles || savanna || deadwood ? [] : skeleton.tips ?? [];
   for (const tip of tips) {
     const outward = tip.position.clone().sub(crown.center);
     const distance = outward.length();
@@ -917,7 +948,7 @@ export function createFoliage(params, skeleton, seed, bark) {
 
   const leafTexture = skeleton.needles ? createConiferBladeTexture() : createLeafTexture();
   const uniforms = [];
-  const material = createFollicleMaterial(params, uniforms, leafTexture);
+  const material = createFollicleMaterial(params, uniforms, leafTexture, deadwood ? bark.wind : null);
 
   // Curl and fold live in the blade geometry, so leaves are grouped into four
   // shape variants: neither, curl only, fold only, and both. Leaves are dealt
@@ -977,6 +1008,7 @@ export function createFoliage(params, skeleton, seed, bark) {
 
   for (const anchor of anchors) {
     radialNormal.copy(anchor.position).sub(crown.center);
+    if (savanna) radialNormal.y *= crown.halfW / crown.halfH;
     if (radialNormal.lengthSq() < 1e-6) radialNormal.copy(anchor.normal);
     else radialNormal.normalize();
     // Straight-up leaves would present only their shaded backs at the top of
@@ -1052,13 +1084,13 @@ export function createFoliage(params, skeleton, seed, bark) {
       basisMatrix.makeBasis(xAxis, direction, zAxis);
       quaternion.setFromRotationMatrix(basisMatrix);
 
-      const offset = rng.range(0.02, 0.09) * rosetteScale;
-      position
-        .copy(anchor.position)
-        .addScaledVector(tangential, offset)
-        .addScaledVector(n, rng.range(0.015, 0.05) * rosetteScale + 0.012)
-        .addScaledVector(direction, rng.range(0, 0.05));
-      position.y -= rng.range(0, 0.04) * droop;
+      position.copy(anchor.position);
+      if (!deadwood) {
+        position.addScaledVector(tangential, rng.range(0.02, 0.09) * rosetteScale)
+          .addScaledVector(n, rng.range(0.015, 0.05) * rosetteScale + 0.012)
+          .addScaledVector(direction, rng.range(0, 0.05));
+        position.y -= rng.range(0, 0.04) * droop;
+      }
 
       const leafScale = rosetteScale * rng.range(0.92, 1.08);
       scale.set(leafScale * rng.range(0.9, 1.1), leafScale * rng.range(0.94, 1.08), leafScale);
@@ -1114,7 +1146,7 @@ export function createFoliage(params, skeleton, seed, bark) {
     leafVertices += vertexCount * variantMesh.count;
   }
 
-  const core = skeleton.needles
+  const core = deadwood ? null : skeleton.needles
     ? createConiferCore(skeleton, seed, params)
     : createCrownCore(crown, seed, fork, params);
 
