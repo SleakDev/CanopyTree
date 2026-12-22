@@ -12,6 +12,19 @@ const LEAF_HALF_WIDTH = 0.152;
 // Keep the original High anchor budget independent of blade tessellation.
 const BASE_ROSETTES = 620;
 
+// Keep the painted pixels, not live GPU resources. Thumbnails and discarded
+// builds still own and dispose their texture wrappers independently.
+let leafCanvas;
+let strapCanvas;
+let canopyPaint;
+
+function paintedTexture(canvas) {
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
@@ -36,6 +49,7 @@ function isBuried(crown, cluster, selected, point) {
  * smooth and readable at any distance instead of turning into hard triangles.
  */
 function createLeafTexture() {
+  if (leafCanvas) return paintedTexture(leafCanvas);
   const width = 160;
   const height = 256;
   const canvas = document.createElement('canvas');
@@ -103,10 +117,8 @@ function createLeafTexture() {
   ctx.stroke(path);
   ctx.restore();
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
+  leafCanvas = canvas;
+  return paintedTexture(canvas);
 }
 
 function samplePoints(points, t) {
@@ -437,6 +449,7 @@ function createConiferBlade(rows = 9, curl = 0.9, fold = 0.024) {
  * this only needs a soft lengthwise gradient and a faint centre highlight.
  */
 function createConiferBladeTexture() {
+  if (strapCanvas) return paintedTexture(strapCanvas);
   const width = 64;
   const height = 256;
   const canvas = document.createElement('canvas');
@@ -458,10 +471,8 @@ function createConiferBladeTexture() {
   ctx.fillStyle = highlight;
   ctx.fillRect(0, 0, width, height);
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
+  strapCanvas = canvas;
+  return paintedTexture(canvas);
 }
 
 /**
@@ -539,7 +550,7 @@ function createWillowStrandBlade(capShare, rows, curl, fold) {
  * Batch continuous blades by the proportion of their length that sweeps over
  * the dome. Each instance still has its own width, length and reach.
  */
-function createWillowFoliage(params, skeleton, seed) {
+function createWillowFoliage(params, skeleton, seed, coreGeometry, draft) {
   const rows = Math.round(18 + 48 * params.quality / 100);
   const rng = new Rng(`${seed}:willow-foliage`);
   const crown = skeleton.crown;
@@ -614,7 +625,7 @@ function createWillowFoliage(params, skeleton, seed) {
   leafGroup.name = 'leaves';
   for (const mesh of meshes) leafGroup.add(mesh);
 
-  const core = createCrownCore(crown, seed, null, params, 0.65);
+  const core = coreGeometry ? wrapCore(coreGeometry, seed, params) : createCrownCore(crown, seed, null, params, 0.65, draft);
   return {
     mesh: leafGroup,
     meshes,
@@ -710,11 +721,19 @@ function createFollicleMaterial(params, uniforms, map, twigWind = null) {
   return leafMaterial;
 }
 
-export function createFoliage(params, skeleton, seed, bark) {
+function bareFoliage() {
+  return {
+    mesh: new THREE.Group(), meshes: [], core: null, material: null, anchors: [],
+    vertices: 0, triangles: 0, uniforms: [], leafCount: 0, rosetteCount: 0,
+  };
+}
+
+export function createFoliage(params, skeleton, seed, bark, climate, coreGeometry, draft) {
+  if (climate?.keep === 0) return bareFoliage();
   if (skeleton.species === 'palm') return createPalmFoliage(params, skeleton, seed, bark);
   // Willow has its own mesh family: continuous hanging ribbons plus roof
   // shingles. It shares only the material, wind, and core helpers.
-  if (skeleton.weeping) return createWillowFoliage(params, skeleton, seed);
+  if (skeleton.weeping) return createWillowFoliage(params, skeleton, seed, coreGeometry, draft);
   const leafRows = skeleton.needles
     ? Math.round(3 + 6 * params.quality / 100)
     : Math.round(2 + 5 * params.quality / 100);
@@ -779,12 +798,7 @@ export function createFoliage(params, skeleton, seed, bark) {
         exposureOffset: 0.12, hueShift: buds.range(-6, 6),
       });
     }
-    if (!anchors.length) {
-      return {
-        mesh: new THREE.Group(), meshes: [], core: null, material: null, anchors,
-        vertices: 0, triangles: 0, uniforms: [], leafCount: 0, rosetteCount: 0,
-      };
-    }
+    if (!anchors.length) return bareFoliage();
   } else if (skeleton.needles) {
     collectConiferAnchors(anchors, params, skeleton, crown, rng);
   } else {
@@ -984,7 +998,8 @@ export function createFoliage(params, skeleton, seed, bark) {
     slots[variant] = { mesh: variantMesh, next: 0 };
   }
 
-  const dummy = new THREE.Object3D();
+  const transform = new THREE.Matrix4();
+  const tangential = new THREE.Vector3();
   const region = Math.max(0.001, crown.crownTop - crown.crownBottom);
   const color = new THREE.Color();
   const basisMatrix = new THREE.Matrix4();
@@ -1036,7 +1051,7 @@ export function createFoliage(params, skeleton, seed, bark) {
       const target = slot.mesh;
       const instance = slot.next++;
       const azimuth = (k / anchor.leafCount) * TAU + rng.range(-0.18, 0.18) * chaos;
-      const tangential = new THREE.Vector3()
+      tangential.set(0, 0, 0)
         .addScaledVector(t, Math.cos(azimuth))
         .addScaledVector(b, Math.sin(azimuth));
 
@@ -1095,11 +1110,7 @@ export function createFoliage(params, skeleton, seed, bark) {
       const leafScale = rosetteScale * rng.range(0.92, 1.08);
       scale.set(leafScale * rng.range(0.9, 1.1), leafScale * rng.range(0.94, 1.08), leafScale);
 
-      dummy.position.copy(position);
-      dummy.quaternion.copy(quaternion);
-      dummy.scale.copy(scale);
-      dummy.updateMatrix();
-      target.setMatrixAt(instance, dummy.matrix);
+      target.setMatrixAt(instance, transform.compose(position, quaternion, scale));
 
       // Sunlight falls on the top and on the upper-left face of the crown;
       // leaves deeper inside stay a richer, darker green.
@@ -1148,7 +1159,7 @@ export function createFoliage(params, skeleton, seed, bark) {
 
   const core = deadwood ? null : skeleton.needles
     ? createConiferCore(skeleton, seed, params)
-    : createCrownCore(crown, seed, fork, params);
+    : coreGeometry ? wrapCore(coreGeometry, seed, params) : createCrownCore(crown, seed, fork, params, 0.95, draft);
 
   return {
     mesh: leafGroup,
@@ -1172,6 +1183,16 @@ export function createFoliage(params, skeleton, seed, bark) {
  * leaves rather than a flat hole.
  */
 function createCanopyTexture(seed, params) {
+  const key = JSON.stringify([seed, params.leafHue, params.leafSaturation]);
+  if (canopyPaint?.key !== key) canopyPaint = { key, canvas: paintCanopy(seed, params) };
+  const texture = paintedTexture(canopyPaint.canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(3, 2);
+  return texture;
+}
+
+function paintCanopy(seed, params) {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -1230,15 +1251,7 @@ function createCanopyTexture(seed, params) {
     ctx.restore();
   }
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  // Larger tiles keep the painted leaves at a believable size relative to the
-  // real leaf cards draping over the shell.
-  texture.repeat.set(3, 2);
-  texture.anisotropy = 4;
-  return texture;
+  return canvas;
 }
 
 /**
@@ -1246,11 +1259,12 @@ function createCanopyTexture(seed, params) {
  * through the foliage, but any gap between clumps reads as shaded depth
  * instead of a hole straight through to the backdrop.
  */
-function createCrownCore(crown, seed, fork, params, coreScale = 0.95) {
+function createCrownCore(crown, seed, fork, params, coreScale, draft) {
   const geometries = [];
+  const unit = new THREE.IcosahedronGeometry(1, draft ? 0 : 2);
   for (const cluster of crown.clusters) {
     for (const lobe of cluster.lobes) {
-      const geometry = new THREE.IcosahedronGeometry(1, 2);
+      const geometry = new THREE.BufferGeometry().copy(unit);
       const matrix = new THREE.Matrix4().makeScale(
         lobe.radii.x * coreScale,
         lobe.radii.y * coreScale,
@@ -1262,6 +1276,7 @@ function createCrownCore(crown, seed, fork, params, coreScale = 0.95) {
     }
   }
 
+  unit.dispose();
   const source = mergeGeometries(geometries, false);
   for (const geometry of geometries) geometry.dispose();
 
@@ -1325,6 +1340,10 @@ function createCrownCore(crown, seed, fork, params, coreScale = 0.95) {
   }
   if (merged === source) source.computeBoundingSphere();
 
+  return wrapCore(merged, seed, params);
+}
+
+function wrapCore(merged, seed, params) {
   const texture = createCanopyTexture(seed, params);
   const material = new THREE.MeshStandardMaterial({
     map: texture,

@@ -269,12 +269,14 @@ export async function exportTreeGLB(tree, options = {}) {
 
   try {
     addAuthoredMesh(tree.bark.mesh, 'TrunkAndBranches', 'Bark');
+    if (tree.snow) addAuthoredMesh(tree.snow, 'Snow', 'Snow');
 
     const foliage = tree.foliage;
     if (foliage.fronds) {
       addAuthoredMesh(foliage.fronds, 'Foliage', 'Fronds');
+      if (foliage.frondSnow) addAuthoredMesh(foliage.frondSnow, 'CanopySnow', 'CanopySnow');
       if (foliage.coconuts) addAuthoredMesh(foliage.coconuts, 'Coconuts', 'Coconuts');
-    } else if (foliage.meshes.length) {
+    } else if (foliage.leafCount && foliage.meshes.length) {
       const leafGeometry = bakeLeafMeshes(foliage.meshes);
       cloned.push(leafGeometry);
       const leafMaterial = new THREE.MeshStandardMaterial({
@@ -287,6 +289,14 @@ export async function exportTreeGLB(tree, options = {}) {
         metalness: 0,
       });
       addMesh('Foliage', leafGeometry, leafMaterial);
+      if (foliage.snowMeshes?.length) {
+        const snowGeometry = bakeLeafMeshes(foliage.snowMeshes);
+        cloned.push(snowGeometry);
+        const snowMaterial = leafMaterial.clone();
+        snowMaterial.name = 'CanopySnow';
+        snowMaterial.roughness = 1;
+        addMesh('CanopySnow', snowGeometry, snowMaterial);
+      }
     }
     if (foliage.core) addAuthoredMesh(foliage.core.mesh, 'CanopyCore', 'CanopyCore');
     if (foliage.blooms) {

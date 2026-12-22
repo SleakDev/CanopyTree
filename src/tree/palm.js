@@ -27,7 +27,10 @@ function buildFrond(params, trunk, rng, azimuth, length, layer) {
   const drop = Math.min(fall, trunk.fork.y * 0.64);
   const sweep = rng.range(-0.19, 0.19) * length;
   const roll = rng.range(-0.46, 0.46);
-  const hue = (bud ? 77 : upper ? 81 : 92) + params.leafHue * 66 + rng.range(-4, 4);
+  // Older skirt fronds turn first; leave the central spear green.
+  const dry = params.season === 'dry' ? params.seasonProgress / 100 : 0;
+  const hue = (bud ? 77 : upper ? 81 : 92) + params.leafHue * 66 + rng.range(-4, 4)
+    - dry * (bud ? 0 : upper ? 12 : 56);
   const saturation = clamp(params.leafSaturation * 0.82, 0, 1);
   const notchDepth = lerp(0.22, 0.60, params.scallop);
   const stagger = rng.range(-0.038, 0.038);

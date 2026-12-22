@@ -168,6 +168,13 @@ same skeleton shape so bark, voxel, wind, PNG, and GLB keep working unchanged:
 - Flowering raises the forked crown and adds instanced blossoms and stems at leaf
   rosettes in `src/tree/flowers.js`. Bake both into `Blossoms` in GLBs. Loose
   petals use the studio clock and are included only in the studio and PNGs.
+- `season`, `seasonProgress` and `snowCover` live in Scene but rebuild the tree.
+  `src/tree/seasons.js` derives foliage settings after wood generation. Original
+  and zero progress bypass the effects. Keep thinning independent of mesh quality,
+  exclude painted cores from bare trees, and preserve the wood bend field on
+  snow. Winter retains the authored leaf count. `CanopySnow` follows foliage
+  visibility and wind; `Snow` follows bark visibility and wind. Keep the two
+  layers separate in GLB exports and omit both when snow cover is zero.
 - `clusters: []` is also valid when conifer anchors come from tiers instead of
   crown lobes; the foliage builder then supplies its own core.
 - Keep each species on its own `rng.fork(...)` label and consume randomness in a fixed
@@ -183,7 +190,10 @@ same skeleton shape so bark, voxel, wind, PNG, and GLB keep working unchanged:
   generation completes in background/hidden tabs.
 - Every schedule increments `buildToken`. When an older build finishes late, its tree
   is disposed and discarded.
-- Slider `live` phases debounce longer (about 110 ms) than `commit` (about 55 ms).
+- Coalesce live slider input into a zero-delay timer. Reuse unchanged wood for
+  canopy edits. Structural edits show a lightweight draft, then `woodBuilder.js`
+  runs `wood.worker.js` on release. Saves and exports wait for full detail.
+- Transfer retained maps and core geometry before disposing the previous tree.
 - Expensive voxel sliders (`voxelDepth`, `voxelResolution`, `voxelMeshDetail`) do not
   rebuild during `live`; they rebuild on release.
 - Always dispose the previous tree (`disposeTree`) when replacing it. Geometry,

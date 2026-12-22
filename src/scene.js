@@ -277,7 +277,7 @@ export function createViewer(container) {
     }
   }
 
-  function frame(box, { bottomInset = 0, topInset = 0, species } = {}) {
+  function frame(box, { bottomInset = 0, topInset = 0, species, seasonal = false } = {}) {
     if (!box || box.isEmpty()) return;
     viewBox.copy(box);
     const size = box.getSize(new THREE.Vector3());
@@ -301,7 +301,13 @@ export function createViewer(container) {
     const rootMargin = species === 'deadwood' ? size.z * 0.46 : 0;
     // Blossoms on the near face of a wide crown can project past its flat bounds.
     const flowerMargin = species === 'flowering' ? size.z * 0.24 : 0;
-    const distance = Math.max(fitHeight + rim + rootMargin, fitWidth + rim * 0.5 + rootMargin * 0.65) + flowerMargin;
+    // After leaf loss, a bare twig near the camera can define several box
+    // extremes at once. Allow for its depth without stacking family margins.
+    const seasonMargin = seasonal ? size.z * 0.39 : 0;
+    const distance = Math.max(
+      fitHeight + Math.max(seasonMargin, rim + rootMargin + flowerMargin),
+      fitWidth + Math.max(seasonMargin, rim * 0.5 + rootMargin * 0.65 + flowerMargin),
+    );
 
     const worldPerPixel = (2 * distance * Math.tan(vFov / 2)) / viewHeight;
     const target = center.clone();

@@ -1118,6 +1118,17 @@ input[type="range"]::-moz-range-thumb {
   gap: 6px;
 }
 
+[data-control-key="season"] .swatches {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+[data-control-key="season"] .swatch {
+  min-height: 34px;
+  padding-inline: 6px;
+  justify-content: center;
+}
+
 .swatch {
   display: inline-flex;
   align-items: center;

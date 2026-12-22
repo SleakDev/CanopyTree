@@ -3,10 +3,13 @@ import { inject } from '@vercel/analytics';
 import { createViewer } from './scene.js';
 import { createUI } from './ui.js';
 import { createGroundProps } from './ground.js';
-import { generateTree, disposeTree } from './tree/generate.js';
+import { generateTree, refreshFoliage, disposeTree } from './tree/generate.js';
+import { barkTint } from './tree/bark.js';
+import { cancelWood, detailedWood } from './tree/woodBuilder.js';
 import {
   DEFAULTS,
   PARAM_META,
+  PARAM_GROUPS,
   PRESETS,
   buildShareUrl,
   clampParam,
@@ -90,6 +93,12 @@ viewer.setBackdrop(state.params.backdrop);
 let currentTree = null;
 let groundProps = null;
 let rebuildTimer = null;
+let liveQueued = false;
+let refineTimer = null;
+let busyTimer = null;
+let buildDone = null;
+let finishBuild = null;
+let buildError = null;
 let pendingFrame = false;
 let pendingGust = false;
 let buildToken = 0;
@@ -164,6 +173,7 @@ function frameStudioTree(tree) {
     bottomInset: stageBottomInset(),
     topInset: stageTopInset(),
     species: tree.skeleton.species,
+    seasonal: Boolean(tree.climate),
   });
 }
 
@@ -219,51 +229,154 @@ if (import.meta.env.DEV) {
 
 /* ------------------------------------------------------------------ build */
 
-function scheduleRebuild({ frame = false, gust = false, delay = 80 } = {}) {
+// Compare against the geometry on screen, not just the last input. Several
+// controls can change together (randomize, reset, or a superseded worker).
+const canopyKeys = new Set([
+  ...PARAM_GROUPS.find(group => group.id === 'leaves').controls,
+  ...PARAM_GROUPS.flatMap(group => group.floweringExtra ?? []),
+  'budCover', 'frondCount', 'palmCoconuts', 'season', 'seasonProgress', 'snowCover',
+]);
+const groundKeys = ['seed', 'rootFlare', 'trunkRadius'];
+const climateKeys = ['species', 'season', 'seasonProgress', 'snowCover'];
+let groundParams;
+
+function scheduleRebuild({ frame = false, gust = false, delay = 0, edit = false, live = false } = {}) {
   pendingFrame = pendingFrame || frame;
   pendingGust = pendingGust || gust;
-  ui.setBusy(true);
+  clearTimeout(refineTimer);
+  // Read the latest params when the timer runs. Continuous pointer input
+  // must not keep pushing an already queued preview farther into the future.
+  if (live && liveQueued) return;
+  liveQueued = live;
+  buildError = null;
+  buildDone ??= new Promise(resolve => { finishBuild = resolve; });
+  cancelWood();
+  clearTimeout(busyTimer);
+  if (!currentTree) ui.setBusy(true);
+  else if (!live) busyTimer = setTimeout(() => ui.setBusy(true, state.params.voxelize || !currentTree.draft), 300);
   clearTimeout(rebuildTimer);
   const token = ++buildToken;
   rebuildTimer = setTimeout(() => {
     rebuildTimer = null;
+    liveQueued = false;
     // A timer rather than requestAnimationFrame: generation must still finish
     // when the tab is backgrounded or the preview pane is hidden.
-    if (token === buildToken) performRebuild();
+    if (token === buildToken) performRebuild(edit, live);
   }, delay);
 }
 
-async function performRebuild() {
-  const frameTree = pendingFrame;
-  const withGust = pendingGust;
-  pendingFrame = false;
-  pendingGust = false;
+async function awaitFinishedTree() {
+  do {
+    if (currentTree?.draft && !buildDone && !buildError) scheduleRebuild();
+    while (buildDone) await buildDone;
+    if (buildError) throw buildError;
+  } while (currentTree?.draft);
+}
+
+// Transfer already uploaded maps only after accepting a build. Stale worker
+// results and thumbnail renders never acquire ownership of live resources.
+function retainResources(previous, next) {
+  const retained = new Set();
+  const transfer = (oldMap, owner, key, slot) => {
+    const map = owner?.[key];
+    if (!map || oldMap === map || oldMap?.image !== map.image) return;
+    map.dispose();
+    owner[key] = oldMap;
+    owner.material[slot] = oldMap;
+    retained.add(oldMap);
+  };
+  transfer(previous.bark.map, next.bark, 'map', 'map');
+  transfer(previous.bark.bumpMap, next.bark, 'bumpMap', 'bumpMap');
+  transfer(previous.foliage.texture, next.foliage, 'texture', 'map');
+  transfer(previous.foliage.core?.texture, next.foliage.core, 'texture', 'map');
+  if (next.foliage.core) retained.add(next.foliage.core.mesh.geometry);
+  return retained;
+}
+
+function displayTree(nextTree, params, draft = false) {
+  const previous = currentTree;
+  nextTree.params = params;
+  nextTree.draft = draft;
+  if (previous) {
+    viewer.scene.remove(previous.group);
+    const retained = retainResources(previous, nextTree);
+    if (previous.bark === nextTree.bark) {
+      // Keep authored maps and tints even when the live material is gray.
+      const records = previous.viewOriginals.filter(item =>
+        item.material === nextTree.bark.material || item.material === nextTree.snow?.material);
+      previous.viewOriginals = previous.viewOriginals.filter(item => !records.includes(item));
+      nextTree.viewOriginals = snapshotViewMaterials(nextTree).map(item =>
+        records.find(record => record.material === item.material) ?? item);
+      nextTree.viewOriginals.find(item => item.material === nextTree.bark.material).color.copy(barkTint(params));
+    }
+    // Let the renderer acquire shared shader programs before releasing the
+    // last material using them. A timer also runs in background tabs.
+    setTimeout(() => disposeTree(previous, retained), 50);
+  }
+  currentTree = nextTree;
+  viewer.scene.add(nextTree.group);
+  applyView(nextTree);
+  // Keep the existing stones during a drag. Compare to their actual placement
+  // on release, since the last preview already has the final slider value.
+  if (Boolean(groundProps) !== state.params.groundProps
+    || (groundProps && !draft && groundKeys.some(key => params[key] !== groundParams[key]))) applyGroundProps();
+  else {
+    if (groundProps && climateKeys.some(key => params[key] !== groundParams[key])) {
+      groundProps.setClimate(nextTree.climate);
+      for (const key of climateKeys) groundParams[key] = params[key];
+    }
+    syncWindUniforms();
+    viewer.setWind(state.params.wind);
+  }
+  if (pendingFrame) frameStudioTree(nextTree);
+  if (!draft) pendingFrame = false;
+  ui.setStats(nextTree.stats);
+}
+
+async function performRebuild(edit, live) {
   const runToken = buildToken;
+  const params = { ...state.params };
+  const changed = currentTree && Object.keys(params).filter(key => currentTree.params[key] !== params[key]);
+  const reuseWood = currentTree && !currentTree.draft && changed.every(key =>
+    canopyKeys.has(key) || key === 'barkTone' || key === 'voxelPreview'
+    || (SCENE_ONLY_PARAMS.has(key) && key !== 'quality'));
 
   try {
-    const nextTree = await generateTree(state.params);
-    if (runToken !== buildToken) {
-      disposeTree(nextTree);
+    if (reuseWood && edit && changed.every(key => key === 'barkTone' || SCENE_ONLY_PARAMS.has(key))) {
+      // The release event often repeats the last rendered input.
+      if (changed.includes('barkTone')) {
+        const original = currentTree.viewOriginals.find(item => item.material === currentTree.bark.material);
+        original.color.copy(barkTint(params));
+        applyView(currentTree);
+      }
+      currentTree.params = params;
+      ui.setBusy(false);
       return;
     }
-
-    if (currentTree) {
-      viewer.scene.remove(currentTree.group);
-      disposeTree(currentTree);
+    if (reuseWood) {
+      const next = refreshFoliage(params, currentTree);
+      displayTree(next, params);
+    } else {
+      if ((edit || pendingFrame) && currentTree && changed.length && !(params.voxelize && params.voxelPreview)) {
+        // Use the same seed, branch layout and leaf count, but sample the
+        // implicit sleeves more sparsely until the user releases the slider.
+        const preview = { ...params, quality: Math.round(params.quality * 0.1), voxelize: false };
+        const draft = await generateTree(preview, { draft: true });
+        if (runToken !== buildToken) return disposeTree(draft);
+        displayTree(draft, params, true);
+      }
+      if (live && currentTree) {
+        // A cancelled pointer or a drag back to the starting value can omit
+        // the range's change event. Never strand the studio in draft mode.
+        refineTimer = setTimeout(() => scheduleRebuild({ edit: true }), 350);
+        return;
+      }
+      const next = await generateTree(params, { woodBuilder: detailedWood });
+      if (runToken !== buildToken) return disposeTree(next);
+      displayTree(next, params);
     }
-
-    currentTree = nextTree;
-    viewer.scene.add(nextTree.group);
-    applyView(nextTree);
-    applyGroundProps();
-
-    if (frameTree) {
-      frameStudioTree(nextTree);
-    }
+    const nextTree = currentTree;
     applySun();
-    viewer.renderOnce();
-
-    ui.setStats(nextTree.stats);
     viewport.setAttribute('aria-busy', 'false');
 
     if (pendingPresetThumbnail) {
@@ -280,13 +393,15 @@ async function performRebuild() {
       }
     }
 
-    if (withGust) viewer.triggerGust();
+    if (pendingGust) viewer.triggerGust();
+    pendingGust = false;
 
-    console.info(
+    if (!live) console.info(
       `[CanopyTree] ${nextTree.stats.leaves.toLocaleString()} leaves · ${nextTree.stats.branches} limbs · ${Math.round(nextTree.stats.ms)} ms`,
     );
   } catch (error) {
     if (runToken !== buildToken) return;
+    buildError = error;
     console.error(error);
     pendingPresetThumbnail = null;
     ui.setBusy(false);
@@ -294,6 +409,12 @@ async function performRebuild() {
     else ui.setStats({ leaves: 0, rosettes: 0, branches: 0, ms: 0 });
     ui.showToast(error?.message || 'Could not grow this tree', true);
     viewport.setAttribute('aria-busy', 'false');
+  } finally {
+    if (runToken === buildToken) {
+      clearTimeout(busyTimer);
+      finishBuild();
+      buildDone = finishBuild = null;
+    }
   }
 }
 
@@ -308,7 +429,7 @@ function handleSeedChange(seed) {
   }
   if (state.presetId) state.basePresetId = state.presetId;
   state.params.seed = seed;
-  scheduleRebuild({ frame: false, delay: 30 });
+  scheduleRebuild();
 }
 
 function randomizeParams(keys) {
@@ -327,14 +448,12 @@ function handleParamChange(key, value, phase) {
     state.params.quality = value;
     // Range controls send the same value on input and release. Even when the
     // last input was deferred for voxelization, release must rebuild the mesh.
-    if (phase === 'commit' || !state.params.voxelize) {
-      scheduleRebuild({ frame: false, delay: phase === 'live' ? 150 : 55 });
-    }
+    if (phase === 'commit' || !state.params.voxelize) scheduleRebuild({ edit: true, live: phase === 'live' });
     return;
   }
   if (state.params[key] === value) {
     if (phase === 'commit' && !SCENE_ONLY_PARAMS.has(key)) {
-      scheduleRebuild({ frame: false, delay: 0 });
+      scheduleRebuild({ edit: true });
     }
     return;
   }
@@ -375,8 +494,8 @@ function commitTreeEdit(phase) {
     state.basePresetId = state.presetId;
     state.presetId = null;
   }
-  ui.setActivePreset(null);
-  scheduleRebuild({ frame: false, delay: phase === 'live' ? 110 : 55 });
+  if (phase !== 'live') ui.setActivePreset(null);
+  scheduleRebuild({ edit: true, live: phase === 'live' });
 }
 
 const SCENE_ONLY_PARAMS = new Set(['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'groundProps', 'quality']);
@@ -417,10 +536,12 @@ function syncWindUniforms() {
 function applyGroundProps() {
   clearGroundProps();
   if (state.params.groundProps && currentTree) {
+    groundParams = { ...state.params };
     groundProps = createGroundProps({
       seed: state.params.seed,
       trunkRadius: state.params.trunkRadius,
       rootFlare: state.params.rootFlare,
+      climate: currentTree.climate,
     });
     viewer.setFurniture(groundProps.group);
   }
@@ -433,6 +554,8 @@ function applyGroundProps() {
 function snapshotViewMaterials(tree) {
   const entries = [
     { material: tree.bark.material, leaf: false },
+    ...(tree.snow ? [{ material: tree.snow.material, leaf: false }] : []),
+    ...(tree.foliage.frondSnow ? [{ material: tree.foliage.frondSnow.material, leaf: true }] : []),
     ...(tree.foliage.core ? [{ material: tree.foliage.core.material, leaf: false }] : []),
     ...(tree.foliage.material ? [{ material: tree.foliage.material, leaf: true }] : []),
     ...(tree.foliage.flowerBatches ?? []).map(({ material }) => ({ material, leaf: true })),
@@ -519,6 +642,7 @@ function applyView(tree) {
     state.params.voxelize && state.params.voxelPreview && tree.bark.voxelMesh,
   );
   tree.bark.mesh.visible = !view.hideBranches && !showVoxels;
+  if (tree.snow) tree.snow.visible = tree.bark.mesh.visible;
   if (tree.bark.voxelMesh) {
     tree.bark.voxelMesh.visible = !view.hideBranches && showVoxels;
   }
@@ -569,7 +693,10 @@ function captureCenteredPng(options) {
     // frame() measures the horizontal FOV, so match the output aspect first.
     camera.aspect = options.width / options.height;
     camera.updateProjectionMatrix();
-    viewer.frame(currentTree.bounds, { species: currentTree.skeleton.species });
+    viewer.frame(currentTree.bounds, {
+      species: currentTree.skeleton.species,
+      seasonal: Boolean(currentTree.climate),
+    });
     return viewer.capture({
       scale: options.scale,
       width: options.width,
@@ -590,6 +717,7 @@ function captureCenteredPng(options) {
 }
 
 async function exportCurrent(format, options = {}) {
+  await awaitFinishedTree();
   if (format === 'png') {
     // View modes are an inspection aid. Exports always use the authored look.
     return withNaturalPreview(() => {
@@ -725,7 +853,8 @@ function downloadPresetJson(preset) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-function saveCustomPreset(name, { download = false } = {}) {
+async function saveCustomPreset(name, { download = false } = {}) {
+  await awaitFinishedTree();
   pendingPresetThumbnail = null;
   const preset = createCustomPreset({
     name: uniqueCustomName(name),

@@ -61,7 +61,21 @@ For a weathered tree, start with **Deadwood → Haunted Oak**:
 
 - **Trunk:** deepen the **Trunk hollow**, add **Moss** around the roots, or raise **Sun bleaching** for pale bark. **Fall angle** lowers the main stem toward the ground.
 - **Limbs:** increase **Breakage** to shorten branches and expose splintered ends. **Crown** controls the width, height and asymmetry of the remaining branches.
-- **Leaves:** raise **Leaf buds** to grow small clusters on intact twig tips. At zero, the tree is bare and its GLB contains only wood.
+- **Leaves:** raise **Leaf buds** to grow small clusters on intact twig tips. At zero, the tree is bare.
+
+### Change the season
+
+Choose **Scene → Season**. **Season progress** blends from the authored tree at 0% to the selected season at 100%. The seed, trunk and branches stay fixed. Select **Original** to restore your leaf colors and flowers. Saved looks and share links include the season settings.
+
+| Season | What changes |
+| --- | --- |
+| Spring | Smaller, brighter leaves and more blossoms on Flowering trees |
+| Summer | Fuller green foliage and fewer blossoms |
+| Autumn | Reds and oranges on deciduous trees, with partial leaf loss |
+| Winter | Leaves stay in place beneath adjustable **Snow cover**. Snow settles on exposed leaves, needles, willow crests, palm fronds and upward-facing wood. Bare Deadwood stays bare. |
+| Dry | Thinner, ochre crowns, especially on Savanna trees. Older palm fronds turn brown. |
+
+At 100%, the seasonal palette takes over the leaf hue and saturation. Reduce progress to mix in your own colors. **Snow cover** at zero gives a snow-free winter.
 
 | To change… | Use |
 | --- | --- |
@@ -100,11 +114,15 @@ The binary glTF file contains textured wood and foliage, with leaf instances bak
 
 GLB exports are **static by default**. Set **Scene → Wind** above zero and enable **Wind animation** in Export for a seamless 12-second loop. A six-joint rig sways the trunk and crown while keeping the base planted. Individual leaf flutter stays in the studio.
 
+PNG and GLB capture the selected season. GLBs bake leaf loss and seasonal colors into the model. Snow on foliage and wood exports as separate `CanopySnow` and `Snow` meshes. Both follow the wind rig when enabled.
+
 ### Reduce the triangle count
 
 Start with **Scene → Mesh quality**. Lower it from 100% in 5% steps to simplify foliage and wood while keeping leaf count and placement. Watch the triangle count in the panel footer: the slider sets detail, so 50% quality does not guarantee half the triangles. Use **Leaf density** if you also want fewer leaves.
 
-For smoother branch junctions, enable **Voxel → Voxelize wood**. This rebuilds the trunk and selected branches as a continuous surface. Higher resolutions can take several seconds.
+Drag a slider to preview edits. Leaf and season controls reuse the wood. Structural edits show a lighter mesh while you drag, then refine it in the background at your selected quality. Saving and exporting wait for the finished model.
+
+For smoother branch junctions, enable **Voxel → Voxelize wood**. This rebuilds the trunk and selected branches as a continuous surface. Voxel settings and voxelized mesh quality update on release. Higher resolutions can take several seconds.
 
 | Control | What it changes |
 | --- | --- |
@@ -155,6 +173,7 @@ CanopyTree uses [three.js](https://threejs.org/), [Vite](https://vite.dev/) and 
 | Structure | [skeleton.js](src/tree/skeleton.js) lays out each family. [savanna.js](src/tree/savanna.js) places umbrella pads and supporting forks. [deadwood.js](src/tree/deadwood.js) grows broken limbs and weathers the wood. |
 | Wood | [bark.js](src/tree/bark.js) builds the trunk, roots and joints. The optional [voxel pass](src/tree/voxelize.js) fills the wood volume, extracts a surface with marching cubes and welds vertices before simplification. |
 | Foliage | [foliage.js](src/tree/foliage.js) places instanced leaves, needles and willow strands. [palm.js](src/tree/palm.js) builds faceted fronds and coconuts. [flowers.js](src/tree/flowers.js) adds flower clusters and drifting petals. |
+| Seasons | [seasons.js](src/tree/seasons.js) derives species-specific colors, thins foliage and builds snow on upward-facing wood. |
 | Assembly | [generate.js](src/tree/generate.js) groups meshes, measures bounds and counts triangles. [main.js](src/main.js) schedules rebuilds and discards stale results. |
 | Rendering | [scene.js](src/scene.js) manages lighting, framing and PNG capture. [ground.js](src/ground.js) adds grass and stones. [export.js](src/export.js) bakes GLB geometry and the optional wind rig. |
 

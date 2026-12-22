@@ -76,6 +76,9 @@ export const DEFAULTS = {
   leafContrast: 0.72,
 
   // Scene
+  season: 'original',
+  seasonProgress: 100,
+  snowCover: 75,
   wind: 0.2,
   sunAzimuth: 325,
   sunElevation: 52,
@@ -196,6 +199,25 @@ export const PARAM_META = {
   leafSaturation: { label: 'Saturation', min: 0.4, max: 1.4, step: 0.01, decimals: 2, hint: 'Color richness of the foliage.' },
   leafContrast: { label: 'Light contrast', min: 0, max: 1, step: 0.01, decimals: 2, hint: 'Difference between sunlit and shaded leaves.' },
 
+  season: {
+    label: 'Season', type: 'options', hint: 'Original restores the authored foliage and flowers.',
+    options: [
+      { value: 'original', label: 'Original', swatch: 'linear-gradient(135deg, #a3bb68 50%, #637d43 50%)' },
+      { value: 'spring', label: 'Spring', swatch: '#b8d969' },
+      { value: 'summer', label: 'Summer', swatch: '#408448' },
+      { value: 'autumn', label: 'Autumn', swatch: '#da702f' },
+      { value: 'winter', label: 'Winter', swatch: '#cfe4f6' },
+      { value: 'dry', label: 'Dry', swatch: '#c29b56' },
+    ],
+  },
+  seasonProgress: {
+    label: 'Season progress', min: 0, max: 100, step: 1, decimals: 0, unit: '%',
+    hint: 'Blend from the original tree to the selected season without moving the branches.',
+  },
+  snowCover: {
+    label: 'Snow cover', min: 0, max: 100, step: 1, decimals: 0, unit: '%',
+    hint: 'Set how much snow settles on the canopy and upward-facing wood.',
+  },
   wind: { label: 'Wind', min: 0, max: 1, step: 0.01, decimals: 2, hint: 'Idle movement of the leaves.' },
   sunAzimuth: { label: 'Sun direction', min: 0, max: 360, step: 1, decimals: 0, unit: '°', hint: 'Horizontal angle of the key light.' },
   sunElevation: { label: 'Sun height', min: 12, max: 82, step: 1, decimals: 0, unit: '°', hint: 'Vertical angle of the key light.' },
@@ -280,7 +302,7 @@ export const PARAM_GROUPS = [
   {
     id: 'scene',
     label: 'Scene',
-    controls: ['quality', 'wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop'],
+    controls: ['season', 'seasonProgress', 'snowCover', 'quality', 'wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop'],
   },
 ];
 

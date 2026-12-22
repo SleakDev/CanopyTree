@@ -207,7 +207,7 @@ function addBlobShadow(group, geometry, material, x, z, sx, sz) {
  * @param {number} options.trunkRadius Base trunk radius, used to clear the roots.
  * @param {number} options.rootFlare   Root flare strength, used for the clear ring.
  */
-export function createGroundProps({ seed = 'canopy', trunkRadius = 0.48, rootFlare = 1 } = {}) {
+export function createGroundProps({ seed = 'canopy', trunkRadius = 0.48, rootFlare = 1, climate } = {}) {
   const group = new THREE.Group();
   group.name = 'GroundProps';
 
@@ -278,6 +278,19 @@ export function createGroundProps({ seed = 'canopy', trunkRadius = 0.48, rootFla
   grassGeometry.setAttribute('normal', new THREE.Float32BufferAttribute(arrays.normals, 3));
   grassGeometry.setAttribute('color', new THREE.Float32BufferAttribute(arrays.colors, 3));
   grassGeometry.setAttribute('bend', new THREE.Float32BufferAttribute(arrays.bends, 1));
+  const originalColors = grassGeometry.attributes.color.array.slice();
+  function setClimate(next) {
+    const { color, bend } = grassGeometry.attributes;
+    color.array.set(originalColors);
+    color.needsUpdate = true;
+    if (!next) return;
+    const tint = new THREE.Color();
+    for (let i = 0; i < color.count; i++) {
+      tint.fromBufferAttribute(color, i).lerp(next.grass, next.progress * (0.22 + 0.73 * bend.getX(i)));
+      color.setXYZ(i, tint.r, tint.g, tint.b);
+    }
+  }
+  if (climate) setClimate(climate);
   const grassMaterial = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.9,
@@ -343,5 +356,5 @@ export function createGroundProps({ seed = 'canopy', trunkRadius = 0.48, rootFla
     group.clear();
   }
 
-  return { group, windUniforms: [wind], dispose };
+  return { group, windUniforms: [wind], setClimate, dispose };
 }

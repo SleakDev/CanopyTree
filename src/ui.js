@@ -242,6 +242,7 @@ export function createUI(options) {
           if (params[key] === option.value) return;
           onParamChange(key, option.value, 'commit');
           updateState(key, option.value);
+          if (key === 'season') syncSeasonControls(getParams());
           if (!SCENE_ONLY.has(key)) markCustom();
         });
         group.appendChild(button);
@@ -668,7 +669,7 @@ export function createUI(options) {
   }
 
   function markCustom() {
-    setActivePreset(null);
+    dom.presetRail.querySelector('[data-preset].is-active')?.classList.remove('is-active');
   }
 
   /* ------------------------------------------------------------ seed logic */
@@ -1243,7 +1244,7 @@ export function createUI(options) {
     glbBlock.hidden = true;
     glbBlock.innerHTML = `
       <div class="option-block">
-        <div class="option-label"><span>Geometry</span><span class="small-note">${stats.leaves ? 'Leaf instances baked' : 'Wood only'}</span></div>
+        <div class="option-label"><span>Geometry</span><span class="small-note">${stats.snow ? 'Snow mesh included' : stats.leaves ? 'Leaf instances baked' : 'Wood only'}</span></div>
         <p class="modal-sub" style="margin-top:0">Textured wood${stats.leaves ? ' and foliage' : ''} for Blender, Unity, or three.js.${stats.blossoms ? ` Includes ${numberFormat.format(stats.blossoms)} blossoms and their stems. Falling petals are omitted.` : ''}</p>
       </div>
       <div class="option-block">
@@ -1658,6 +1659,11 @@ export function createUI(options) {
 
   /* ----------------------------------------------------------------- state */
 
+  function syncSeasonControls({ season }) {
+    document.querySelector('[data-control-key="seasonProgress"]').hidden = season === 'original';
+    document.querySelector('[data-control-key="snowCover"]').hidden = season !== 'winter';
+  }
+
   function syncParams(params, presetId) {
     for (const key of Object.keys(PARAM_META)) {
       updateState(key, params[key]);
@@ -1676,6 +1682,7 @@ export function createUI(options) {
       }
       if (group.randomizable) paintLocks(panel);
     }
+    syncSeasonControls(params);
     paintViewControls();
     dom.seedInput.value = params.seed;
     if (seedHistory[seedIndex] !== params.seed) {
@@ -1687,14 +1694,14 @@ export function createUI(options) {
     setActivePreset(presetId);
   }
 
-  function setBusy(busy) {
+  function setBusy(busy, overlay = busy) {
     dom.foot?.classList.toggle('is-busy', busy);
-    dom.loadingVeil?.classList.toggle('is-busy', busy);
-    dom.loadingVeil?.setAttribute('aria-hidden', busy ? 'false' : 'true');
+    dom.loadingVeil?.classList.toggle('is-busy', overlay);
+    dom.loadingVeil?.setAttribute('aria-hidden', overlay ? 'false' : 'true');
     if (busy) {
       const params = getParams();
       const growth = params.species === 'deadwood' ? 'Shaping wood…' : params.species === 'palm' ? 'Growing fronds…' : 'Growing leaves…';
-      const label = params.voxelize ? 'Voxelizing wood…' : growth;
+      const label = params.voxelize ? 'Voxelizing wood…' : overlay ? growth : 'Refining wood…';
       dom.stats.textContent = label;
       dom.time.textContent = '';
       if (dom.loadingLabel) dom.loadingLabel.textContent = label;
