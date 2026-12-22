@@ -463,7 +463,7 @@ export function createUI(options) {
     panel.dataset.panel = group.id;
     panel.hidden = group.id !== activeTab;
     const extra = group.deadwoodControls?.filter((key) => !group.controls.includes(key)) ?? [];
-    const keys = [...extra, ...group.controls, ...(group.palmControls ?? []), ...(group.deadwoodExtra ?? [])];
+    const keys = [...(group.floweringExtra ?? []), ...extra, ...group.controls, ...(group.palmControls ?? []), ...(group.deadwoodExtra ?? [])];
     for (const key of new Set(keys)) {
       panel.appendChild(makeControl(key));
     }
@@ -1244,7 +1244,7 @@ export function createUI(options) {
     glbBlock.innerHTML = `
       <div class="option-block">
         <div class="option-label"><span>Geometry</span><span class="small-note">${stats.leaves ? 'Leaf instances baked' : 'Wood only'}</span></div>
-        <p class="modal-sub" style="margin-top:0">Textured wood${stats.leaves ? ' and foliage' : ''} for Blender, Unity, or three.js.</p>
+        <p class="modal-sub" style="margin-top:0">Textured wood${stats.leaves ? ' and foliage' : ''} for Blender, Unity, or three.js.${stats.blossoms ? ` Includes ${numberFormat.format(stats.blossoms)} blossoms and their stems. Falling petals are omitted.` : ''}</p>
       </div>
       <div class="option-block">
         <div class="option-label">
@@ -1665,6 +1665,7 @@ export function createUI(options) {
     for (const group of PARAM_GROUPS) {
       const panel = document.getElementById(`panel-${group.id}`);
       let keys = group.controls;
+      if (params.species === 'flowering') keys = [...(group.floweringExtra ?? []), ...keys];
       if (params.species === 'palm') keys = group.palmControls ?? keys;
       if (params.species === 'deadwood') keys = group.deadwoodControls ?? [...keys, ...(group.deadwoodExtra ?? [])];
       const tab = document.getElementById(`tab-${group.id}`);

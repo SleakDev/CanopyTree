@@ -1,6 +1,6 @@
 # CanopyTree
 
-Design stylized 3D trees in your browser. Start with one of **41 presets**, shape the trunk and canopy, then export a **PNG** or a **GLB** with optional wind animation.
+Design stylized 3D trees in your browser. Start with one of **47 presets**, shape the trunk and canopy, then export a **PNG** or a **GLB** with optional wind animation.
 
 **[Open the studio](https://canopytree.sleakgames.com)** · [Tree families](#tree-families) · [Export](#export) · [Shortcuts](#shortcuts) · [Run locally](#run-locally)
 
@@ -22,8 +22,14 @@ Choose a family above the **Looks** rail to browse its presets. Each family grow
 | **Coconut Palm** | **Umbrella Acacia** | **Haunted Oak** |
 | A ringed trunk, notched fronds and optional coconuts | Angled boughs under flat foliage pads | Crooked branches, splintered tips and mossy roots |
 
+| Flowering · 6 | | |
+| :---: | :---: | :---: |
+| ![Japanese Sakura](public/thumbs/v13/japanese-sakura.webp) | ![Golden Shower](public/thumbs/v13/golden-shower.webp) | ![Royal Poinciana](public/thumbs/v13/royal-poinciana.webp) |
+| **Japanese Sakura** | **Golden Shower** | **Royal Poinciana** |
+| Pink blossoms and drifting petals | Long yellow sprays beneath the crown | Scarlet flowers across a wide canopy |
+
 <details>
-<summary>All 41 presets</summary>
+<summary>All 47 presets</summary>
 
 - **Broadleaf:** Reference Oak, Silver Maple, Lush Broadleaf, Young Sapling, Windblown, Bonsai, Autumn, Cherry Blossom
 - **Conifer:** Silver Spruce, Blue Fir, Alpine Fir, Golden Spruce, Cedar Spire
@@ -31,6 +37,7 @@ Choose a family above the **Looks** rail to browse its presets. Each family grow
 - **Palm:** Coconut Palm, Trade Wind Palm, Silver Palm, Golden Palm, Emerald Giant
 - **Savanna:** Umbrella Acacia, African Thorn, Golden Savanna, Windswept Acacia, Ancient Flat Top, Copper Veld, Highveld Acacia
 - **Deadwood:** Haunted Oak, Lightning Struck, Ancient Snag, Desert Skeleton, Fallen Elder, Winter Birch, Bog Stump, Ivory Fork, Gale Scar, Last Ember
+- **Flowering:** Japanese Sakura, Pink Magnolia, Purple Jacaranda, Golden Shower, White Dogwood, Royal Poinciana
 
 </details>
 
@@ -45,6 +52,10 @@ Choose a family above the **Looks** rail to browse its presets. Each family grow
 ### Explore variations
 
 Try **Savanna → Umbrella Acacia**. Increase **Crown → Scallop** to stagger the pads or lower it for a flatter skyline. Push **Asymmetry** toward either end to tilt the canopy, then adjust **Trunk → Lean** to follow the same direction.
+
+For flowers, try **Flowering → Golden Shower**. In **Crown**, lower **Hanging sprays** to gather blooms closer to the leaves. Adjust **Blossom density**, **Blossom radius**, **Petals per flower** and **Petal cup** to shape the clusters. Under **Leaves**, set petal hue, saturation and lightness independently of the foliage.
+
+**Falling petals** drift in the studio and appear in a repeatable pose in PNGs. Set the slider to zero for a clean cutout. GLBs include the attached blossoms and stems in a separate `Blossoms` mesh with optional wind animation. Loose petals stay out of the model.
 
 For a weathered tree, start with **Deadwood → Haunted Oak**:
 
@@ -143,7 +154,7 @@ CanopyTree uses [three.js](https://threejs.org/), [Vite](https://vite.dev/) and 
 | Seed | [rng.js](src/rng.js) supplies independent random streams for each generation stage. [noise.js](src/noise.js) adds repeatable variation. |
 | Structure | [skeleton.js](src/tree/skeleton.js) lays out each family. [savanna.js](src/tree/savanna.js) places umbrella pads and supporting forks. [deadwood.js](src/tree/deadwood.js) grows broken limbs and weathers the wood. |
 | Wood | [bark.js](src/tree/bark.js) builds the trunk, roots and joints. The optional [voxel pass](src/tree/voxelize.js) fills the wood volume, extracts a surface with marching cubes and welds vertices before simplification. |
-| Foliage | [foliage.js](src/tree/foliage.js) places instanced leaves, needles and willow strands. [palm.js](src/tree/palm.js) builds faceted fronds and coconuts. |
+| Foliage | [foliage.js](src/tree/foliage.js) places instanced leaves, needles and willow strands. [palm.js](src/tree/palm.js) builds faceted fronds and coconuts. [flowers.js](src/tree/flowers.js) adds flower clusters and drifting petals. |
 | Assembly | [generate.js](src/tree/generate.js) groups meshes, measures bounds and counts triangles. [main.js](src/main.js) schedules rebuilds and discards stale results. |
 | Rendering | [scene.js](src/scene.js) manages lighting, framing and PNG capture. [ground.js](src/ground.js) adds grass and stones. [export.js](src/export.js) bakes GLB geometry and the optional wind rig. |
 

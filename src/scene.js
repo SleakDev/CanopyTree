@@ -299,7 +299,9 @@ export function createViewer(container) {
     // Deadwood has long exposed toes close to the camera and no canopy
     // around the upper twigs to provide the usual breathing room.
     const rootMargin = species === 'deadwood' ? size.z * 0.46 : 0;
-    const distance = Math.max(fitHeight + rim + rootMargin, fitWidth + rim * 0.5 + rootMargin * 0.65);
+    // Blossoms on the near face of a wide crown can project past its flat bounds.
+    const flowerMargin = species === 'flowering' ? size.z * 0.24 : 0;
+    const distance = Math.max(fitHeight + rim + rootMargin, fitWidth + rim * 0.5 + rootMargin * 0.65) + flowerMargin;
 
     const worldPerPixel = (2 * distance * Math.tan(vFov / 2)) / viewHeight;
     const target = center.clone();

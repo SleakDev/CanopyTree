@@ -48,6 +48,15 @@ export const DEFAULTS = {
   leafDensity: 0.88,
   frondCount: 9,
   palmCoconuts: true,
+  blossomDensity: 0.65,
+  blossomSize: 0.18,
+  petalCount: 5,
+  petalCup: 0.3,
+  flowerDrop: 0,
+  fallingPetals: 0.25,
+  petalHue: 342,
+  petalSaturation: 0.8,
+  petalLightness: 0.81,
 
   // Leaves
   leafSize: 1.22,
@@ -112,6 +121,11 @@ export const SPECIES = [
     label: 'Deadwood',
     blurb: 'Weathered trunks, exposed roots and splintered limbs.',
   },
+  {
+    id: 'flowering',
+    label: 'Flowering',
+    blurb: 'Sculpted blossoms and cascading sprays over a leafy crown.',
+  },
 ];
 
 export const PARAM_META = {
@@ -156,6 +170,15 @@ export const PARAM_META = {
   leafDensity: { label: 'Leaf density', min: 0.35, max: 1.8, step: 0.01, decimals: 2, hint: 'Number of leaf rosettes across the crown.' },
   frondCount: { label: 'Frond count', min: 5, max: 14, step: 1, decimals: 0, hint: 'Number of arching blades in the palm crown.' },
   palmCoconuts: { label: 'Coconuts', type: 'toggle', hint: 'Hang a cluster of faceted coconuts under the palm crown.' },
+  blossomDensity: { label: 'Blossom density', min: 0, max: 1, step: 0.01, decimals: 2, hint: 'Share of leaf rosettes bearing flower clusters.' },
+  blossomSize: { label: 'Blossom radius', min: 0.07, max: 0.35, step: 0.01, decimals: 2, unit: 'm', hint: 'Radius of the largest flower in each spray.' },
+  petalCount: { label: 'Petals per flower', min: 4, max: 9, step: 1, decimals: 0, hint: 'Number of petals around each golden center.' },
+  petalCup: { label: 'Petal cup', min: 0, max: 1, step: 0.01, decimals: 2, hint: 'Lift petals into a deeper cup.' },
+  flowerDrop: { label: 'Hanging sprays', min: 0, max: 1, step: 0.01, decimals: 2, hint: 'Lengthen lower clusters into trailing chains of flowers.' },
+  fallingPetals: { label: 'Falling petals', min: 0, max: 1, step: 0.01, decimals: 2, hint: 'Petals drifting below the crown in the studio and PNG. Excluded from GLB.' },
+  petalHue: { label: 'Petal hue', min: 0, max: 360, step: 1, decimals: 0, unit: '°', hint: 'Petal color around the color wheel, independent of leaves.' },
+  petalSaturation: { label: 'Petal saturation', min: 0, max: 1, step: 0.01, decimals: 2, hint: 'Reduce for softer, neutral flowers.' },
+  petalLightness: { label: 'Petal lightness', min: 0.35, max: 1, step: 0.01, decimals: 2, hint: 'Raise for pale blossoms or lower for deeper colors.' },
 
   leafSize: { label: 'Leaf size', min: 0.55, max: 1.6, step: 0.01, decimals: 2, hint: 'Size of individual blades.' },
   rosetteLeaves: { label: 'Leaves per rosette', min: 5, max: 12, step: 1, decimals: 0, hint: 'Leaves in each star-shaped cluster.' },
@@ -217,6 +240,7 @@ export const PARAM_GROUPS = [
     id: 'crown',
     randomizable: true,
     label: 'Crown',
+    floweringExtra: ['blossomDensity', 'blossomSize', 'petalCount', 'petalCup', 'flowerDrop', 'fallingPetals'],
     controls: ['crownWidth', 'crownHeight', 'crownSkew', 'puffs', 'scallop'],
     deadwoodControls: ['crownWidth', 'crownHeight', 'crownSkew'],
     palmControls: ['crownWidth', 'crownHeight', 'crownSkew', 'scallop', 'frondCount', 'palmCoconuts'],
@@ -225,6 +249,7 @@ export const PARAM_GROUPS = [
     id: 'leaves',
     randomizable: true,
     label: 'Leaves',
+    floweringExtra: ['petalHue', 'petalSaturation', 'petalLightness'],
     deadwoodControls: ['budCover', 'leafSize', 'rosetteLeaves', 'leafDroop', 'leafCurl', 'leafFold', 'leafGravity', 'leafHue', 'leafSaturation', 'leafContrast'],
     controls: [
       'leafDensity',
@@ -1312,6 +1337,67 @@ const PRESET_OVERRIDES = {
       leafSize: 0.91, rosetteLeaves: 7, barkTone: 0.3, hollow: 0.48,
     },
   },
+  'japanese-sakura': {
+    species: 'flowering', name: 'Japanese Sakura', seed: 'sakura-kyoto-17-1', tone: '#ed98b8',
+    blurb: 'Blush pink blossoms drift from a spreading, dark-barked tree.',
+    values: {
+      trunkHeight: 2.35, trunkRadius: 0.42, barkTone: 0.2, lean: -0.48, limbs: 4, gnarl: 0.63,
+      crownWidth: 7.45, crownHeight: 3.45, puffs: 9, leafSize: 0.78, leafHue: -1.39, leafAlignment: 0.78,
+      leafSaturation: 0.41, blossomDensity: 0.94, blossomSize: 0.24, fallingPetals: 0.52,
+    },
+  },
+  'pink-magnolia': {
+    species: 'flowering', name: 'Pink Magnolia', seed: 'magnolia-82-1', tone: '#d15188',
+    blurb: 'Large cupped flowers with deep rose throats on a compact crown.',
+    values: {
+      trunkHeight: 1.85, trunkRadius: 0.29, taper: 0.74, lean: 0.12, crownWidth: 4.1,
+      crownHeight: 4.4, puffs: 7, upBias: 0.78, leafHue: 0.92, leafSize: 0.89, leafSaturation: 0.44,
+      leafAlignment: 0.84, leafFold: 0.4, leafDensity: 0.72, blossomDensity: 0.24,
+      blossomSize: 0.3, petalCount: 8, petalCup: 0.91, petalHue: 333, petalLightness: 0.76,
+      fallingPetals: 0.09,
+    },
+  },
+  'purple-jacaranda': {
+    species: 'flowering', name: 'Purple Jacaranda', seed: 'jacaranda-491-2', tone: '#9065db',
+    blurb: 'Lilac sprays soften the high crown of a slender, leaning tree.',
+    values: {
+      trunkHeight: 4.3, trunkRadius: 0.35, lean: 0.75, barkTone: 0.36, crownWidth: 7.15,
+      crownHeight: 4.85, crownSkew: 0.34, scallop: 0.96, leafHue: -1.99, leafSize: 0.8, leafSaturation: 0.44,
+      leafDensity: 1.15, leafAlignment: 0.8, blossomDensity: 0.84, blossomSize: 0.21,
+      petalCup: 0.66, flowerDrop: 0.32, petalHue: 262, petalLightness: 0.74, fallingPetals: 0.37,
+    },
+  },
+  'golden-shower': {
+    species: 'flowering', name: 'Golden Shower', seed: 'cassia-23', tone: '#f5bd17',
+    blurb: 'Long chains of golden yellow flowers hang below glossy green leaves.',
+    values: {
+      trunkHeight: 3.75, trunkRadius: 0.34, lean: -0.13, crownWidth: 5.7, crownHeight: 4.25,
+      puffs: 9, leafHue: 0.62, leafSize: 1, leafGravity: 0.52, leafAlignment: 0.83,
+      leafSaturation: 0.5, blossomDensity: 0.61, flowerDrop: 1, petalHue: 47,
+      petalSaturation: 1, petalLightness: 0.55, fallingPetals: 0.18,
+    },
+  },
+  'white-dogwood': {
+    species: 'flowering', name: 'White Dogwood', seed: 'dogwood-106', tone: '#e1dcb2',
+    blurb: 'Four ivory petals frame each gold center against fresh spring greens.',
+    values: {
+      trunkHeight: 2.05, trunkRadius: 0.26, lean: -0.29, crownWidth: 5.4, crownHeight: 3.35,
+      puffs: 8, limbs: 4, branchLevels: 3, barkTone: 0.64, leafSize: 0.87, leafHue: 0.44,
+      leafAlignment: 0.9, leafSaturation: 0.48, blossomDensity: 0.47, blossomSize: 0.23,
+      petalCount: 4, petalCup: 0.12, petalHue: 52, petalSaturation: 0.53, petalLightness: 0.94,
+    },
+  },
+  'royal-poinciana': {
+    species: 'flowering', name: 'Royal Poinciana', seed: 'flame-tree-42', tone: '#eb4122',
+    blurb: 'Broad, low boughs carry a fiery canopy of scarlet blooms.',
+    values: {
+      trunkHeight: 2.45, trunkRadius: 0.57, rootFlare: 1.59, lean: 0.54, limbs: 5,
+      spread: 1.26, upBias: 0.22, crownWidth: 8.95, crownHeight: 2.5, scallop: 0.45,
+      crownSkew: 0.22, leafHue: 0.84, leafSize: 0.81, leafAlignment: 0.87, leafSaturation: 0.48,
+      blossomDensity: 0.77, blossomSize: 0.25, petalHue: 8, petalSaturation: 0.96,
+      petalLightness: 0.59, fallingPetals: 0.15,
+    },
+  },
   'copper-willow': {
     species: 'willow',
     name: 'Copper Willow',
@@ -1397,6 +1483,12 @@ const PRESET_THUMBNAILS = {
   'ivory-fork': 'thumbs/v12/ivory-fork.webp',
   'gale-scar': 'thumbs/v12/gale-scar.webp',
   'last-ember': 'thumbs/v12/last-ember.webp',
+  'japanese-sakura': 'thumbs/v13/japanese-sakura.webp',
+  'pink-magnolia': 'thumbs/v13/pink-magnolia.webp',
+  'purple-jacaranda': 'thumbs/v13/purple-jacaranda.webp',
+  'golden-shower': 'thumbs/v13/golden-shower.webp',
+  'white-dogwood': 'thumbs/v13/white-dogwood.webp',
+  'royal-poinciana': 'thumbs/v13/royal-poinciana.webp',
 };
 
 export const PRESETS = Object.entries(PRESET_OVERRIDES).map(([id, preset]) => ({

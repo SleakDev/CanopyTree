@@ -435,6 +435,7 @@ function snapshotViewMaterials(tree) {
     { material: tree.bark.material, leaf: false },
     ...(tree.foliage.core ? [{ material: tree.foliage.core.material, leaf: false }] : []),
     ...(tree.foliage.material ? [{ material: tree.foliage.material, leaf: true }] : []),
+    ...(tree.foliage.flowerBatches ?? []).map(({ material }) => ({ material, leaf: true })),
     ...(tree.foliage.coconuts ? [{ material: tree.foliage.coconuts.material, leaf: true }] : []),
   ];
   return entries.map(({ material, leaf }) => ({
@@ -997,7 +998,7 @@ async function renderPresetThumbnail(preset, { fullDetail = false } = {}) {
       lab.sphere.center.y - lab.sphere.radius * 0.03,
       lab.sphere.center.z,
     );
-    const offsetCrown = ['savanna', 'deadwood'].includes(tree.skeleton.species);
+    const offsetCrown = ['savanna', 'deadwood', 'flowering'].includes(tree.skeleton.species);
     const base = offsetCrown ? tree.skeleton.trunk.points[0] : lab.sphere.center;
     lab.shadow.position.set(base.x, 0.006, base.z);
     const baseRadius = Math.max(

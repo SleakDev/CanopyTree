@@ -289,6 +289,13 @@ export async function exportTreeGLB(tree, options = {}) {
       addMesh('Foliage', leafGeometry, leafMaterial);
     }
     if (foliage.core) addAuthoredMesh(foliage.core.mesh, 'CanopyCore', 'CanopyCore');
+    if (foliage.blooms) {
+      const flowers = bakeLeafMeshes([foliage.blooms, foliage.stems]);
+      cloned.push(flowers);
+      addMesh('Blossoms', flowers, new THREE.MeshStandardMaterial({
+        name: 'Petals', vertexColors: true, side: THREE.DoubleSide, roughness: 0.72,
+      }));
+    }
 
     if (animated) {
       group.updateMatrixWorld(true);

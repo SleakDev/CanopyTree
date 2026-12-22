@@ -4,6 +4,7 @@ import { createNoise } from '../noise.js';
 import { buildSkeleton } from './skeleton.js';
 import { createBarkMesh } from './bark.js';
 import { createFoliage } from './foliage.js';
+import { addFlowers } from './flowers.js';
 
 export async function generateTree(params) {
   const startedAt = performance.now();
@@ -13,6 +14,7 @@ export async function generateTree(params) {
   const skeleton = buildSkeleton(params, rng.fork('skeleton'), noise);
   const bark = await createBarkMesh(params, skeleton, params.seed);
   const foliage = createFoliage(params, skeleton, params.seed, bark);
+  if (params.species === 'flowering') addFlowers(foliage, params, rng.fork('flowers'));
 
   const group = new THREE.Group();
   group.name = `tree-${params.seed}`;
@@ -34,6 +36,7 @@ export async function generateTree(params) {
     windUniforms: [...foliage.uniforms, bark.wind],
     stats: {
       leaves: foliage.leafCount,
+      blossoms: foliage.blooms?.count ?? 0,
       foliageLabel: foliage.foliageLabel ?? 'leaves',
       rosettes: foliage.rosetteCount,
       branches: skeleton.branches.length + 1,

@@ -720,7 +720,7 @@ export function createFoliage(params, skeleton, seed, bark) {
     : Math.round(2 + 5 * params.quality / 100);
   const savanna = skeleton.species === 'savanna';
   const deadwood = skeleton.species === 'deadwood';
-  const rng = new Rng(deadwood || savanna ? `${seed}:${skeleton.species}-foliage` : `${seed}:foliage`);
+  const rng = new Rng(deadwood || savanna || skeleton.species === 'flowering' ? `${seed}:${skeleton.species}-foliage` : `${seed}:foliage`);
   const noise = createNoise(`${seed}:foliage-noise`);
   const crown = skeleton.crown;
   const azimuth = THREE.MathUtils.degToRad(params.sunAzimuth);

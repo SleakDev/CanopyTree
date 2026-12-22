@@ -126,7 +126,10 @@ export function buildCrown(params, rng, noise) {
   const height = params.crownHeight;
   // Higher than the fork's surroundings: the side masses hang level with the
   // split, while the centre stays open enough to read the trunk and its forks.
-  const crownBottom = params.trunkHeight - height * 0.12;
+  // Leave room above the fork for pendant sprays and the lower petal rims.
+  const crownBottom = params.species === 'flowering'
+    ? params.trunkHeight + Math.min(0.85, params.crownWidth * 0.11)
+    : params.trunkHeight - height * 0.12;
   const center = new THREE.Vector3(
     params.lean * height * 0.12 + params.crownSkew * halfW * 0.42,
     crownBottom + height * 0.5,
@@ -840,6 +843,9 @@ function buildPalmSkeleton(params, rng, noise) {
 }
 
 export function buildSkeleton(params, rng, noise) {
+  if (params.species === 'flowering') {
+    return { ...buildBroadleafSkeleton(params, rng.fork('flowering'), noise), species: 'flowering', tiers: [] };
+  }
   if (params.species === 'deadwood') {
     const stream = rng.fork('deadwood');
     return growDeadwood(params, buildTrunk(params, stream.fork('trunk'), noise), stream);
