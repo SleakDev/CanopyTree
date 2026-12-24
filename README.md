@@ -72,7 +72,7 @@ Choose **Scene → Season**. **Season progress** blends from the authored tree a
 | Spring | Smaller, brighter leaves and more blossoms on Flowering trees |
 | Summer | Fuller green foliage and fewer blossoms |
 | Autumn | Reds and oranges on deciduous trees, with partial leaf loss |
-| Winter | Leaves stay in place beneath adjustable **Snow cover**. Snow settles on exposed leaves, needles, willow crests, palm fronds and upward-facing wood. Bare Deadwood stays bare. |
+| Winter | Leaves stay in place beneath rounded snow caps. Increase **Snow cover** to grow and join patches across the crown, conifer tiers and willow crests. Snow also follows palm fronds and upward-facing wood. Bare Deadwood stays bare. |
 | Dry | Thinner, ochre crowns, especially on Savanna trees. Older palm fronds turn brown. |
 
 At 100%, the seasonal palette takes over the leaf hue and saturation. Reduce progress to mix in your own colors. **Snow cover** at zero gives a snow-free winter.
@@ -160,6 +160,22 @@ npm run dev
 Open **[127.0.0.1:5173](http://127.0.0.1:5173)**. The dev server requires that port to be free. On Windows, you can also double-click `start.bat` after cloning to install missing dependencies and open the studio.
 
 Run `npm run build` to generate `dist/`, then `npm run preview` to serve the production build locally.
+
+## Automate with MCP
+
+The [CanopyTree MCP server](mcp/README.md) supports two ways to generate up to ten seeded variants per call:
+
+- **Website (Streamable HTTP):** connect to `https://canopytree.sleakgames.com/mcp` on deployments with the MCP function enabled. Get compact links to editable trees. Request PNG, GLB or JSON to show download buttons in the studio.
+- **Local (stdio):** render PNGs, export static or animated GLBs, and create importable preset libraries unattended. Results contain file paths and short statistics.
+
+For local setup, after `npm ci` in the project root, run:
+
+```bash
+npm ci --prefix mcp
+node mcp/config.js
+```
+
+Copy the printed server entry into your client's MCP configuration. For example, ask: **“Use CanopyTree to make three snowy blue firs with 60% snow cover. Save transparent PNGs, animated GLBs and a preset library.”**
 
 <details>
 <summary><strong>How the generator works</strong></summary>

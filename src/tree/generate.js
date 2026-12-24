@@ -5,7 +5,7 @@ import { buildSkeleton } from './skeleton.js';
 import { buildWood, createBarkMesh } from './bark.js';
 import { createFoliage } from './foliage.js';
 import { addFlowers } from './flowers.js';
-import { seasonProfile, seasonLeaves, createSnow } from './seasons.js';
+import { seasonProfile, seasonLeaves, createSnow, createCanopySnow } from './seasons.js';
 
 export async function generateTree(params, { woodBuilder = buildWood, draft = false } = {}) {
   const startedAt = performance.now();
@@ -35,13 +35,15 @@ function assembleTree(params, skeleton, bark, startedAt, previous, draft = false
   if (params.species === 'flowering') addFlowers(foliage, leafParams, rng.fork('flowers'));
   const snow = previous?.snow && previous.climate.snow === climate?.snow
     ? previous.snow : createSnow(bark, climate?.snow);
-  if (climate?.snow && foliage.fronds) {
-    const cap = createSnow(bark, climate.snow, foliage.fronds);
+  if (climate?.snow && foliage.leafCount) {
+    const cap = foliage.fronds
+      ? createSnow(bark, climate.snow, foliage.fronds)
+      : createCanopySnow(foliage, skeleton, climate.snow);
     if (cap) {
-      foliage.frondSnow = cap;
+      foliage.canopySnow = cap;
       foliage.mesh.add(cap);
       foliage.vertices += cap.geometry.attributes.position.count;
-      foliage.triangles += cap.geometry.index.count / 3;
+      foliage.triangles += (cap.geometry.index?.count ?? cap.geometry.attributes.position.count) / 3;
     }
   }
 

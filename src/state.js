@@ -306,6 +306,13 @@ export const PARAM_GROUPS = [
   },
 ];
 
+export function controlsForSpecies(group, species) {
+  if (species === 'flowering') return [...(group.floweringExtra ?? []), ...group.controls];
+  if (species === 'palm') return group.palmControls ?? group.controls;
+  if (species === 'deadwood') return group.deadwoodControls ?? [...group.controls, ...(group.deadwoodExtra ?? [])];
+  return group.controls;
+}
+
 const SAVANNA_BASE = {
   trunkRadius: 0.33,
   taper: 0.64,
@@ -1777,9 +1784,58 @@ export function encodeState(params, presetId) {
   return toBase64Url(JSON.stringify(payload));
 }
 
+// Remote MCP recipes use a preset plus only changed values. Regular share
+// links continue to use the self-contained v1 payload above.
+export function studioHash(params, options) {
+  const { preset, formats, width, height, transparent, animated } = options;
+  const base = getPreset(preset).params;
+  const query = new URLSearchParams({ tree: preset });
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== base[key]) query.set(key, value);
+  }
+  const files = formats.filter(format => format !== 'link');
+  if (files.length) query.set('files', files.join(','));
+  if (files.includes('png')) {
+    if (width !== 1024) query.set('width', width);
+    if (height !== width) query.set('height', height);
+    if (transparent) query.set('transparent', '1');
+  }
+  if (animated) query.set('animated', '1');
+  return query.toString();
+}
+
+function decodeStudioHash(hash) {
+  const query = new URLSearchParams(hash);
+  const preset = PRESETS.find(item => item.id === query.get('tree'));
+  if (!preset) return null;
+  const params = { ...preset.params };
+  if (query.has('seed')) params.seed = sanitizeSeed(query.get('seed'));
+  for (const key of Object.keys(PARAM_META)) {
+    if (key !== 'species' && key !== 'voxelPreview' && query.has(key)) {
+      params[key] = clampParam(key, query.get(key));
+    }
+  }
+  const files = (query.get('files') ?? '').split(',');
+  const formats = ['png', 'glb', 'json'].filter(type => files.includes(type));
+  const pixels = (key, fallback) => {
+    const value = Number(query.get(key));
+    return Number.isInteger(value) && value >= 128 && value <= 4096 ? value : fallback;
+  };
+  const width = pixels('width', 1024);
+  return {
+    params, presetId: preset.id,
+    downloads: formats.length ? {
+      formats, width, height: pixels('height', width),
+      transparent: query.get('transparent') === '1',
+      animated: query.get('animated') === '1' && params.wind > 0,
+    } : null,
+  };
+}
+
 export function decodeState(hash) {
   if (!hash) return null;
   try {
+    if (hash.startsWith('tree=')) return decodeStudioHash(hash);
     const raw = fromBase64Url(hash);
     const payload = JSON.parse(raw);
     if (!payload || payload.v !== 1) return null;

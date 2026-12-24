@@ -7,6 +7,7 @@ dist/
 
 # Private working notes, development logs and preset archives
 /docs/
+/exports/
 
 # Local env / editor
 *.local

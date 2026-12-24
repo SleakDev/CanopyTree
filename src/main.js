@@ -555,7 +555,7 @@ function snapshotViewMaterials(tree) {
   const entries = [
     { material: tree.bark.material, leaf: false },
     ...(tree.snow ? [{ material: tree.snow.material, leaf: false }] : []),
-    ...(tree.foliage.frondSnow ? [{ material: tree.foliage.frondSnow.material, leaf: true }] : []),
+    ...(tree.foliage.canopySnow ? [{ material: tree.foliage.canopySnow.material, leaf: true }] : []),
     ...(tree.foliage.core ? [{ material: tree.foliage.core.material, leaf: false }] : []),
     ...(tree.foliage.material ? [{ material: tree.foliage.material, leaf: true }] : []),
     ...(tree.foliage.flowerBatches ?? []).map(({ material }) => ({ material, leaf: true })),
@@ -966,12 +966,24 @@ viewer.renderer.domElement.addEventListener('pointercancel', () => {
   pointerStart = null;
 });
 
+async function offerDownloads(options) {
+  if (!options) return;
+  const token = buildToken;
+  try {
+    await awaitFinishedTree();
+    if (token === buildToken) ui.openDownloads(options);
+  } catch {
+    // The rebuild already reports generation errors in the studio.
+  }
+}
+
 window.addEventListener('hashchange', () => {
   // A pasted share link should load without a manual refresh.
   const next = decodeState(window.location.hash.slice(1));
   clearUrlState();
   if (!next) return;
 
+  ui.closeOverlay();
   state.params = { ...next.params };
   state.presetId = findPreset(next.presetId) ? next.presetId : null;
   state.basePresetId = state.presetId ?? 'reference';
@@ -980,6 +992,7 @@ window.addEventListener('hashchange', () => {
   applySun();
   ui.syncParams(state.params, state.presetId);
   scheduleRebuild({ frame: true, gust: true, delay: 0 });
+  offerDownloads(next.downloads);
 });
 
 /* -------------------------------------------------------------- thumbnails */
@@ -1209,3 +1222,4 @@ function ensurePresetThumbnail(id, { force = false } = {}) {
 /* ------------------------------------------------------------------- boot */
 
 scheduleRebuild({ frame: true, delay: 0 });
+offerDownloads(fromUrl?.downloads);

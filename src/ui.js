@@ -5,6 +5,8 @@ import {
   PRESETS,
   SPECIES,
   clampParam,
+  controlsForSpecies,
+  serializePresets,
 } from './state.js';
 import { randomSeed, sanitizeSeed } from './rng.js';
 
@@ -1177,6 +1179,53 @@ export function createUI(options) {
     openOverlay(modal);
   }
 
+  // Website links may suggest formats but never trigger a download on load.
+  function openDownloads(options) {
+    const modal = document.createElement('div');
+    modal.className = 'modal modal-compact';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'downloads-title');
+    const header = modalHeader('CanopyTree MCP', 'Your tree is ready', 'Choose a file to download or close this dialog to edit the tree.');
+    header.querySelector('h3').id = 'downloads-title';
+    modal.append(header);
+    const labels = {
+      png: `PNG · ${options.width} × ${options.height}${options.transparent ? ' · transparent' : ''}`,
+      glb: `GLB · ${options.animated ? '12 s wind loop' : 'static model'}`,
+      json: 'JSON · editable preset',
+    };
+    for (const format of options.formats) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `${format === options.formats[0] ? 'primary-button' : 'soft-button'} wide-button`;
+      button.textContent = labels[format];
+      button.addEventListener('click', async () => {
+        const params = getParams();
+        const name = `canopytree-${params.seed}`;
+        for (const item of modal.querySelectorAll('.wide-button')) item.disabled = true;
+        button.textContent = 'Preparing…';
+        try {
+          if (format === 'json') {
+            const data = serializePresets([{ name: params.seed, params }]);
+            downloadBlob(new Blob([data], { type: 'application/json' }), `${name}.canopytree.json`);
+          } else {
+            const file = await onExport(format, { ...options, center: true });
+            if (format === 'png') downloadDataUrl(file, `${name}.png`);
+            else downloadBlob(file, `${name}.glb`);
+          }
+        } catch (error) {
+          showToast(error.message || 'Export failed', true);
+        } finally {
+          button.textContent = labels[format];
+          for (const item of modal.querySelectorAll('.wide-button')) item.disabled = false;
+        }
+      });
+      modal.append(button);
+    }
+    modal.querySelector('[data-close]').addEventListener('click', closeOverlay);
+    openOverlay(modal);
+  }
+
   function openExport() {
     const modal = document.createElement('div');
     modal.className = 'modal';
@@ -1670,10 +1719,7 @@ export function createUI(options) {
     }
     for (const group of PARAM_GROUPS) {
       const panel = document.getElementById(`panel-${group.id}`);
-      let keys = group.controls;
-      if (params.species === 'flowering') keys = [...(group.floweringExtra ?? []), ...keys];
-      if (params.species === 'palm') keys = group.palmControls ?? keys;
-      if (params.species === 'deadwood') keys = group.deadwoodControls ?? [...keys, ...(group.deadwoodExtra ?? [])];
+      const keys = controlsForSpecies(group, params.species);
       const tab = document.getElementById(`tab-${group.id}`);
       tab.hidden = keys.length === 0;
       if (tab.hidden && activeTab === group.id) selectTab('trunk');
@@ -1828,6 +1874,7 @@ export function createUI(options) {
     registerFrameHandler,
     openHelp,
     openExport,
+    openDownloads,
     closeOverlay,
   };
 }

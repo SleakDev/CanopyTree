@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
 import { applyBarkWind } from './bark.js';
 
 const { lerp, smoothstep } = THREE.MathUtils;
@@ -69,7 +70,7 @@ export function seasonProfile(params) {
 // Compact existing instance buffers in place. Sampling after placement prevents
 // a shed leaf from changing the RNG sequence of every leaf that follows it.
 export function seasonLeaves(foliage, climate, rng, skeleton) {
-  const { keep, scale, light, snow } = climate;
+  const { keep, scale, light } = climate;
   const color = new THREE.Color();
   const matrix = new THREE.Matrix4();
   // Keep willow curtains clear of the floor as their blades fill out.
@@ -108,7 +109,6 @@ export function seasonLeaves(foliage, climate, rng, skeleton) {
     foliage.vertices -= lost * mesh.geometry.attributes.position.count;
     foliage.triangles -= lost * mesh.geometry.index.count / 3;
   }
-  if (snow && foliage.meshes.length) addCanopySnow(foliage, skeleton, snow);
   if (foliage.core && keep < 0.64) {
     // Once the canopy opens up the painted interior would look like a solid ball.
     foliage.core.mesh.geometry.dispose();
@@ -118,70 +118,100 @@ export function seasonLeaves(foliage, climate, rng, skeleton) {
   }
 }
 
-// The raised layer reuses the blade's cutout, instance transform and wind
-// shader. Leave the green underside intact and stop at each willow shoulder.
-function snowBlade(source, willow, amount) {
-  const geometry = source.clone();
-  const { position, uv, color } = geometry.attributes;
-  const edge = 0.1 + 0.26 * amount;
-  if (willow) {
-    const indices = [];
-    for (let i = 0; i < geometry.index.count; i += 3) {
-      const a = geometry.index.getX(i);
-      if (uv.getY(a) < edge) indices.push(a, geometry.index.getX(i + 1), geometry.index.getX(i + 2));
-    }
-    geometry.setIndex(indices);
-  }
-  for (let i = 0; i < position.count; i++) {
-    const t = uv.getY(i);
-    const dome = Math.sin(Math.PI * uv.getX(i));
-    if (willow) {
-      position.setY(i, position.getY(i) - 0.002 - 0.014 * amount * dome * (1 - smoothstep(t, 0, edge)));
-    } else {
-      position.setZ(i, position.getZ(i) + 0.003 + amount * (0.006 + 0.024 * dome * Math.sin(Math.PI * t)));
-    }
-    color.setXYZ(i, 1, 1, 1);
-  }
-  geometry.computeVertexNormals();
-  return geometry;
-}
+// The polygonizer is CPU-only scratch space. Each build copies out its own
+// geometry so dragging Snow cover can reuse the grid without touching live meshes.
+const snowResolution = 60;
+let snowGrid;
 
-function addCanopySnow(foliage, skeleton, amount) {
+// Sample the canopy from above. Each column catches snow only at the first
+// surface it meets, so buried leaves and hanging curtains stay green.
+export function createCanopySnow(foliage, skeleton, amount) {
   const { crown, needles, weeping } = skeleton;
+  const tops = new Map();
+  const cell = THREE.MathUtils.clamp(crown.halfW / 15, 0.1, 0.32);
   const matrix = new THREE.Matrix4();
-  const tint = new THREE.Color();
-  foliage.snowMeshes = [];
+  const point = new THREE.Vector3();
   for (const source of foliage.meshes) {
-    const covered = [];
+    const { position, uv } = source.geometry.attributes;
+    const samples = [];
+    for (let j = 0; j < position.count; j++) {
+      if (Math.abs(uv.getX(j) - 0.5) > 0.01) continue;
+      if (uv.getY(j) > (weeping ? 0.29 : 0.87)) break;
+      samples.push(new THREE.Vector3().fromBufferAttribute(position, j));
+    }
     for (let i = 0; i < source.count; i++) {
       source.getMatrixAt(i, matrix);
-      const e = matrix.elements;
-      const height = smoothstep(e[13], crown.crownBottom, crown.crownTop);
-      const up = e[9] / Math.hypot(e[8], e[9], e[10]);
-      const drift = Math.sin(e[13] * 8 + Math.sin(e[12] * 2) + Math.cos(e[14] * 2));
-      // A willow instance contains a whole curtain, including its horizontal
-      // crest. Other leaves face local +Z and can be tested individually.
-      const exposure = needles
-        ? up + drift * 0.52 + smoothstep(height, 0.9, 1) * 0.65 - 0.58
-        : up * 0.8 + height * 0.75 + drift * 0.14;
-      if (weeping || (up > 0.04 && exposure > 1.47 - amount * 1.38)) covered.push(i);
+      for (const sample of samples) {
+        point.copy(sample).applyMatrix4(matrix);
+        const key = Math.round(point.x / cell) + 65536 * Math.round(point.z / cell);
+        const top = tops.get(key);
+        if (!top) tops.set(key, point.clone());
+        else if (point.y > top.y) top.copy(point);
+      }
     }
-    if (!covered.length) continue;
-    const geometry = snowBlade(source.geometry, weeping, amount);
-    const mesh = new THREE.InstancedMesh(geometry, foliage.material, covered.length);
-    mesh.name = `snow-${source.name}`;
-    mesh.frustumCulled = false;
-    for (const [j, i] of covered.entries()) {
-      source.getMatrixAt(i, matrix);
-      source.getColorAt(i, tint);
-      mesh.setMatrixAt(j, matrix);
-      mesh.setColorAt(j, tint.lerp(frost, Math.min(1, amount * 4)));
-    }
-    foliage.snowMeshes.push(mesh);
-    foliage.mesh.add(mesh);
-    foliage.vertices += mesh.count * geometry.attributes.position.count;
-    foliage.triangles += mesh.count * geometry.index.count / 3;
   }
+  if (!tops.size) return null;
+
+  // A compact, flattened density kernel blends adjacent deposits into one
+  // rounded cap, while gaps between boughs remain open. Reserve an air border
+  // on all sides for marching cubes and its central-difference normals.
+  const bounds = new THREE.Box3();
+  for (const top of tops.values()) bounds.expandByPoint(top);
+  const size = bounds.getSize(new THREE.Vector3());
+  const center = bounds.getCenter(new THREE.Vector3());
+  const n = snowResolution;
+  const dx = Math.max(size.x / (n - 6), size.z / (n - 6), cell * 0.4) + cell * 6 / (n - 6);
+  const dy = Math.max(size.y / (n - 6), cell * 0.2) + cell * 3 / (n - 6);
+  const cubes = snowGrid ??= new MarchingCubes(n, undefined, false, false, 48000);
+  cubes.reset();
+  cubes.isolation = 0.42;
+  const rx = cell * (1.45 + amount * 1.48) / dx;
+  const ry = Math.max(1.6, cell * (0.72 + amount * 0.72) / dy);
+  for (const [key, top] of tops) {
+    let exposure = 0;
+    for (const offset of [-1, 1, -65536, 65536]) {
+      const neighbor = tops.get(key + offset);
+      if (neighbor) exposure += 1 - smoothstep(neighbor.y - top.y, 0, cell * 1.8);
+    }
+    const height = size.y ? smoothstep(top.y, bounds.min.y, bounds.max.y) : 1;
+    const drift = Math.sin(top.x * 3.1 + top.z) * Math.cos(top.z * 3.7 - top.y);
+    const score = exposure * 0.105 + height * (needles ? 0.28 : 0.56) + drift * 0.21;
+    const weight = smoothstep(score + amount * 1.1, 0.94, 1.25);
+    if (!weight) continue;
+    const cx = (top.x - center.x) / dx + n / 2;
+    const cy = (top.y - center.y) / dy + n / 2;
+    const cz = (top.z - center.z) / dx + n / 2;
+    for (let z = Math.ceil(cz - rx); z <= cz + rx; z++) {
+      for (let y = Math.ceil(cy - ry); y <= cy + ry; y++) {
+        const slice = 1 - ((z - cz) / rx) ** 2 - ((y - cy) / ry) ** 2;
+        if (slice <= 0) continue;
+        for (let x = Math.ceil(cx - rx); x <= cx + rx; x++) {
+          const falloff = slice - ((x - cx) / rx) ** 2;
+          if (falloff > 0) cubes.field[x + n * (y + n * z)] += weight * falloff ** 3;
+        }
+      }
+    }
+  }
+  cubes.update();
+  const count = cubes.count;
+  if (!count) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(cubes.positionArray.slice(0, count * 3), 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(cubes.normalArray.slice(0, count * 3), 3));
+  geometry.scale(dx * n / 2, dy * n / 2, dx * n / 2);
+  geometry.translate(center.x, center.y, center.z);
+  const material = new THREE.MeshStandardMaterial({ color: frost, roughness: 1 });
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, foliage.uniforms[0]);
+    shader.vertexShader = `uniform float uTime, uWind, uGust;\n${shader.vertexShader}`
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float phase = dot(position, vec3(1.7, 2.3, 1.1));
+        transformed.x += (sin(uTime * 1.9 + phase) * uWind + sin(uTime * 7.3 + phase * 2.1) * uGust) * 0.018;
+        transformed.z += cos(uTime * 1.4 + phase * 1.3) * uWind * 0.009;`);
+  };
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'CanopySnow';
+  return mesh;
 }
 
 // Copy the bend field onto the thin raised layer so both surfaces move

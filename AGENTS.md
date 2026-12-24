@@ -29,6 +29,9 @@ stylized tree studio.
 | `npm run dev` | Vite dev server at `http://127.0.0.1:5173` (strict port). |
 | `npm run build` | Production build into `dist/`. This is the main correctness gate. |
 | `npm run preview` | Serve the production build. |
+| `npm ci --prefix mcp` | Install optional local MCP dependencies after the root install. |
+| `npm --prefix mcp test` | Exercise stdio tools and real exports with a local browser. |
+| `node mcp/config.js` | Print a machine-specific stdio client entry. |
 | `start.bat` | Windows launcher: installs deps if missing, starts Vite, opens the browser when it responds. |
 
 Environment notes:
@@ -64,6 +67,11 @@ index.html
 
 Supporting modules:
 
+- `mcp/tools.js` — shared MCP tool schemas and validation. `api/mcp.js` serves
+  stateless `/mcp` recipes via Vercel and Vite. Keep browser launches and local
+  files exclusive to `mcp/server.js` (stdio), stdout protocol-only and assets
+  under ignored `exports/`. The website always requires a click to download.
+  `#tree=` links use preset-relative changes; preserve the v1 share format.
 - `src/rng.js` — string seed hashing, mulberry32, `Rng` with labeled forks.
 - `src/noise.js` — value noise and FBM.
 - `src/styles.css` — design tokens, light/dark themes, responsive layout.
@@ -172,7 +180,9 @@ same skeleton shape so bark, voxel, wind, PNG, and GLB keep working unchanged:
   `src/tree/seasons.js` derives foliage settings after wood generation. Original
   and zero progress bypass the effects. Keep thinning independent of mesh quality,
   exclude painted cores from bare trees, and preserve the wood bend field on
-  snow. Winter retains the authored leaf count. `CanopySnow` follows foliage
+  snow. Winter retains the authored leaf count. Sample the highest blades from
+  above and blend deposits into a separate rounded canopy mesh. Palm snow
+  follows the authored frond surfaces. `CanopySnow` follows foliage
   visibility and wind; `Snow` follows bark visibility and wind. Keep the two
   layers separate in GLB exports and omit both when snow cover is zero.
 - `clusters: []` is also valid when conifer anchors come from tiers instead of
