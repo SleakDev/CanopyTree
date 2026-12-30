@@ -329,7 +329,7 @@ export function createViewer(container) {
     const fitWidth = (Math.max(size.x, size.z) * 0.5 * 1.1) / Math.tan(hFov / 2);
     // An umbrella reaches its full height near the camera, where perspective
     // magnifies the rim. Reserve depth for that edge and balance the bare trunk.
-    const rim = species === 'savanna' ? size.z * 0.38 : 0;
+    const rim = species === 'savanna' ? size.z * 0.38 : species === 'palm' ? size.z * 0.31 : 0;
     // Deadwood has long exposed toes close to the camera and no canopy
     // around the upper twigs to provide the usual breathing room.
     const rootMargin = Math.max(species === 'deadwood' ? size.z * 0.46 : 0, rootReach);
@@ -356,7 +356,7 @@ export function createViewer(container) {
 
     controls.target.copy(target);
     const elevation = wide ? 0.095 : species === 'cactus' ? Math.min(0.52, size.x / size.y * 0.25)
-      : species === 'bonsai' ? 0.13 : 0.025;
+      : species === 'bonsai' ? 0.13 : species === 'palm' ? 0.115 : 0.025;
     const direction = new THREE.Vector3(0.05, elevation, 1).normalize();
     camera.position.copy(target).addScaledVector(direction, distance);
     camera.near = Math.max(0.1, distance * 0.04);
