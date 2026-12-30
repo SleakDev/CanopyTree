@@ -246,7 +246,7 @@ const canopyKeys = new Set([
   ...PARAM_GROUPS.flatMap(group => group.floweringExtra ?? []),
   ...PARAM_GROUPS.flatMap(group => group.fruitExtra ?? []),
   ...PARAM_GROUPS.find(group => group.id === 'details').controls.filter(key => key !== 'moss' && key !== 'knots'),
-  'budCover', 'frondCount', 'palmCoconuts', 'season', 'seasonProgress', 'snowCover',
+  'budCover', 'palmCoconuts', 'season', 'seasonProgress', 'snowCover',
 ]);
 const groundKeys = ['seed', 'species', 'groundLayout', 'trunkRadius', 'trunkSwell', 'age', 'caneSpacing', 'caneDiameter', 'caneCount',
   ...PARAM_GROUPS.find(group => group.id === 'roots').controls];

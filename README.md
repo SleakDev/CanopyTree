@@ -14,7 +14,7 @@ The controls available depend on the family and form. Try these combinations on 
 
 - **Trunk** and **Limbs:** adjust trunk wave, wood palette, Bonsai bend frequency, Bamboo cane heights, Baobab arm thickness, Deadwood twig profile or Cactus arm layout.
 - **Crown:** stack clusters into rings, lift tropical crowns, widen Bonsai pads, open Willow domes or adjust Conifer tier spacing and Palm frond spacing. Fantasy groves also support a horizontal color gradient.
-- **Leaves:** switch between sprays and layered fans, taper needles, point Willow strands or widen Bamboo blades. For split tropical leaves, choose **Leaf shape → Split**.
+- **Leaves:** for Palm, drag **Leaf count** to set 5–14 fronds at mature age, including the center spear. Other families can switch between sprays and layered fans, taper needles, point Willow strands or widen Bamboo blades. For split tropical leaves, choose **Leaf shape → Split**.
 - **Details:** shorten hanging roots, change flower arrangement, select a rectangular Bonsai planter or move fruit into the foliage and reserve some for the ground. Fantasy has separate controls for glowing flowers, crystal pendants and mushroom colors.
 - **Scene:** change **Ground arrangement** and **Fit tree framing** independently of the tree. Framing also applies to centered PNGs.
 

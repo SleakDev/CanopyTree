@@ -167,6 +167,8 @@ test('stdio discovery, validation, recipe round trips and real exports', async t
   assert.deepEqual(details.params.mushrooms, [0, [0, 24, 1]]);
   const palm = await call('canopy_catalog', { preset: 'coconut-palm', group: 'details' });
   assert.deepEqual(Object.keys(palm.params), ['moss', 'vines', 'mushrooms']);
+  const palmLeaves = await call('canopy_catalog', { preset: 'coconut-palm', group: 'leaves' });
+  assert.deepEqual(palmLeaves.params.frondCount, [9, [5, 14, 1]]);
   for (const args of [
     { preset: '../escape' }, { params: { quality: 101 } }, { params: { leafSiz: 1 } },
     { count: 11 }, { params: { voxelPreview: true } }, { output: '../other' },
