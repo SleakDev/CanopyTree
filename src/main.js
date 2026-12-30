@@ -4,6 +4,7 @@ import { createViewer } from './scene.js';
 import { createUI } from './ui.js';
 import { createGroundProps } from './ground.js';
 import { generateTree, refreshFoliage, disposeTree } from './tree/generate.js';
+import { atAge } from './tree/age.js';
 import { barkTint } from './tree/bark.js';
 import { cancelWood, detailedWood } from './tree/woodBuilder.js';
 import {
@@ -173,6 +174,9 @@ function frameStudioTree(tree) {
     bottomInset: stageBottomInset(),
     topInset: stageTopInset(),
     species: tree.skeleton.species,
+    fitView: state.params.fitView,
+    age: tree.params.age,
+    rootReach: tree.groundReach,
     seasonal: Boolean(tree.climate),
   });
 }
@@ -232,11 +236,22 @@ if (import.meta.env.DEV) {
 // Compare against the geometry on screen, not just the last input. Several
 // controls can change together (randomize, reset, or a superseded worker).
 const canopyKeys = new Set([
+  'frondSpacing', 'canopyGradient',
+  ...PARAM_GROUPS.filter(group => ['leaves', 'details'].includes(group.id))
+    .flatMap(group => Object.keys(group.modifiers)),
+  'canopyHue', 'glowHue', 'glow', 'runes', 'crystals', 'wisps',
+  'spineDensity', 'spineLength', 'cactusBlooms', 'cactusBloomSize',
+  'leafCover', 'seedPods', 'planter', 'potDepth', 'potHue', 'propagules',
   ...PARAM_GROUPS.find(group => group.id === 'leaves').controls,
   ...PARAM_GROUPS.flatMap(group => group.floweringExtra ?? []),
+  ...PARAM_GROUPS.flatMap(group => group.fruitExtra ?? []),
+  ...PARAM_GROUPS.find(group => group.id === 'details').controls.filter(key => key !== 'moss' && key !== 'knots'),
   'budCover', 'frondCount', 'palmCoconuts', 'season', 'seasonProgress', 'snowCover',
 ]);
-const groundKeys = ['seed', 'rootFlare', 'trunkRadius'];
+const groundKeys = ['seed', 'species', 'groundLayout', 'trunkRadius', 'trunkSwell', 'age', 'caneSpacing', 'caneDiameter', 'caneCount',
+  ...PARAM_GROUPS.find(group => group.id === 'roots').controls];
+const mangroveGroundKeys = [...groundKeys, 'trunkHeight', 'lean', 'gnarl', 'forkHeight', 'rootArch'];
+const cactusGroundKeys = [...groundKeys, 'cactusForm', 'stemCount', 'spread'];
 const climateKeys = ['species', 'season', 'seasonProgress', 'snowCover'];
 let groundParams;
 
@@ -318,8 +333,10 @@ function displayTree(nextTree, params, draft = false) {
   applyView(nextTree);
   // Keep the existing stones during a drag. Compare to their actual placement
   // on release, since the last preview already has the final slider value.
+  const footprintKeys = params.species === 'mangrove' ? mangroveGroundKeys
+    : params.species === 'cactus' ? cactusGroundKeys : groundKeys;
   if (Boolean(groundProps) !== state.params.groundProps
-    || (groundProps && !draft && groundKeys.some(key => params[key] !== groundParams[key]))) applyGroundProps();
+    || (groundProps && !draft && footprintKeys.some(key => params[key] !== groundParams[key]))) applyGroundProps();
   else {
     if (groundProps && climateKeys.some(key => params[key] !== groundParams[key])) {
       groundProps.setClimate(nextTree.climate);
@@ -337,14 +354,15 @@ async function performRebuild(edit, live) {
   const runToken = buildToken;
   const params = { ...state.params };
   const changed = currentTree && Object.keys(params).filter(key => currentTree.params[key] !== params[key]);
+  const tintKey = key => key === 'barkTone' || key === 'caneHue' || key === 'cactusHue' || key === 'woodPalette';
   const reuseWood = currentTree && !currentTree.draft && changed.every(key =>
-    canopyKeys.has(key) || key === 'barkTone' || key === 'voxelPreview'
+    canopyKeys.has(key) || tintKey(key) || key === 'voxelPreview'
     || (SCENE_ONLY_PARAMS.has(key) && key !== 'quality'));
 
   try {
-    if (reuseWood && edit && changed.every(key => key === 'barkTone' || SCENE_ONLY_PARAMS.has(key))) {
+    if (reuseWood && edit && changed.every(key => tintKey(key) || SCENE_ONLY_PARAMS.has(key))) {
       // The release event often repeats the last rendered input.
-      if (changed.includes('barkTone')) {
+      if (changed.some(tintKey)) {
         const original = currentTree.viewOriginals.find(item => item.material === currentTree.bark.material);
         original.color.copy(barkTint(params));
         applyView(currentTree);
@@ -458,6 +476,7 @@ function handleParamChange(key, value, phase) {
     return;
   }
   state.params[key] = value;
+  if (key === 'fantasyForm' || key === 'cactusForm') ui.syncParams(state.params, state.presetId);
 
   if (key === 'wind') {
     viewer.setWind(value);
@@ -471,7 +490,11 @@ function handleParamChange(key, value, phase) {
     applyBackdrop();
     return;
   }
-  if (key === 'groundProps') {
+  if (key === 'fitView') {
+    frameStudioTree(currentTree);
+    return;
+  }
+  if (key === 'groundProps' || key === 'groundLayout') {
     applyGroundProps();
     viewer.renderOnce();
     return;
@@ -498,7 +521,7 @@ function commitTreeEdit(phase) {
   scheduleRebuild({ edit: true, live: phase === 'live' });
 }
 
-const SCENE_ONLY_PARAMS = new Set(['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'groundProps', 'quality']);
+const SCENE_ONLY_PARAMS = new Set(['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'groundProps', 'groundLayout', 'fitView', 'quality']);
 
 function applySun() {
   viewer.setSun(state.params.sunAzimuth, state.params.sunElevation, state.params.sunIntensity);
@@ -538,9 +561,8 @@ function applyGroundProps() {
   if (state.params.groundProps && currentTree) {
     groundParams = { ...state.params };
     groundProps = createGroundProps({
-      seed: state.params.seed,
-      trunkRadius: state.params.trunkRadius,
-      rootFlare: state.params.rootFlare,
+      ...atAge(state.params),
+      rootReach: currentTree.skeleton.roots.clearance,
       climate: currentTree.climate,
     });
     viewer.setFurniture(groundProps.group);
@@ -554,6 +576,7 @@ function applyGroundProps() {
 function snapshotViewMaterials(tree) {
   const entries = [
     { material: tree.bark.material, leaf: false },
+    ...tree.details.map(({ material }) => ({ material, leaf: true })),
     ...(tree.snow ? [{ material: tree.snow.material, leaf: false }] : []),
     ...(tree.foliage.canopySnow ? [{ material: tree.foliage.canopySnow.material, leaf: true }] : []),
     ...(tree.foliage.core ? [{ material: tree.foliage.core.material, leaf: false }] : []),
@@ -637,11 +660,17 @@ function applyView(tree) {
   }
 
   tree.foliage.mesh.visible = !view.hideLeaves;
+  if (tree.foliage.wisps) tree.foliage.wisps.visible = view.shading === 'natural';
   if (tree.foliage.core) tree.foliage.core.mesh.visible = !view.hideLeaves;
   const showVoxels = Boolean(
     state.params.voxelize && state.params.voxelPreview && tree.bark.voxelMesh,
   );
   tree.bark.mesh.visible = !view.hideBranches && !showVoxels;
+  for (const detail of tree.details) {
+    detail.visible = ['Fruits', 'FallenFruit', 'FallenLeaves', 'MushroomCap', 'CapSpots'].includes(detail.name)
+      ? !view.hideLeaves : tree.bark.mesh.visible;
+  }
+  viewer.setDetailShadows([tree.bark.mesh, ...tree.details]);
   if (tree.snow) tree.snow.visible = tree.bark.mesh.visible;
   if (tree.bark.voxelMesh) {
     tree.bark.voxelMesh.visible = !view.hideBranches && showVoxels;
@@ -695,7 +724,10 @@ function captureCenteredPng(options) {
     camera.updateProjectionMatrix();
     viewer.frame(currentTree.bounds, {
       species: currentTree.skeleton.species,
+      fitView: state.params.fitView,
       seasonal: Boolean(currentTree.climate),
+      age: currentTree.params.age,
+      rootReach: currentTree.groundReach,
     });
     return viewer.capture({
       scale: options.scale,
@@ -905,7 +937,7 @@ function surprise(locks) {
   // Surprise stays inside the active species: a conifer slot should never roll
   // a broadleaf tree, and vice versa.
   const species = state.params.species ?? 'broadleaf';
-  const pool = PRESETS.filter((preset) => preset.species === species);
+  const pool = presetsForSpecies(species);
   const candidates = pool.length ? pool : PRESETS;
   const preset = candidates[Math.floor(Math.random() * candidates.length)];
   const params = {
@@ -1134,13 +1166,16 @@ async function renderPresetThumbnail(preset, { fullDetail = false } = {}) {
     const vFov = THREE.MathUtils.degToRad(lab.camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * lab.camera.aspect);
     const distance = (lab.sphere.radius / Math.sin(Math.min(vFov, hFov) / 2)) * 1.1;
-    lab.camera.position.copy(lab.sphere.center).addScaledVector(lab.direction, distance);
+    const cactus = params.species === 'cactus';
+    const direction = cactus ? new THREE.Vector3(0.1, params.cactusForm === 'rosette' ? 0.75 : 0.19, 1).normalize() : lab.direction;
+    const zoom = params.species === 'fantasy' ? 0.83 : cactus ? 0.87 : 1;
+    lab.camera.position.copy(lab.sphere.center).addScaledVector(direction, distance * zoom);
     lab.camera.lookAt(
       lab.sphere.center.x,
       lab.sphere.center.y - lab.sphere.radius * 0.03,
       lab.sphere.center.z,
     );
-    const offsetCrown = ['savanna', 'deadwood', 'flowering'].includes(tree.skeleton.species);
+    const offsetCrown = ['savanna', 'deadwood', 'flowering', 'tropical', 'bamboo', 'baobab', 'bonsai', 'mangrove', 'fruit', 'cactus', 'fantasy'].includes(tree.skeleton.species);
     const base = offsetCrown ? tree.skeleton.trunk.points[0] : lab.sphere.center;
     lab.shadow.position.set(base.x, 0.006, base.z);
     const baseRadius = Math.max(

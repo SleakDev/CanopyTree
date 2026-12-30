@@ -1,5 +1,13 @@
+import { addSnags } from './age.js';
+import { buildRoots } from './roots.js';
 import * as THREE from 'three';
 import { growSavanna } from './savanna.js';
+import { growTropical } from './tropical.js';
+import { growBamboo } from './bamboo.js';
+import { growBaobab } from './baobab.js';
+import { growBonsai } from './bonsai.js';
+import { growStilts } from './mangrove.js';
+import { growCactus } from './cactus.js';
 import { growDeadwood } from './deadwood.js';
 
 const TAU = Math.PI * 2;
@@ -121,13 +129,18 @@ export function isInsideOtherCluster(crown, cluster, point, margin = 0.96) {
   return false;
 }
 
+function liftedCrown(params) {
+  return params.crownLayout === 'rings' && ['fantasy', 'fruit', 'flowering'].includes(params.species);
+}
+
 export function buildCrown(params, rng, noise) {
   const halfW = params.crownWidth * 0.5;
   const height = params.crownHeight;
   // Higher than the fork's surroundings: the side masses hang level with the
   // split, while the centre stays open enough to read the trunk and its forks.
   // Leave room above the fork for pendant sprays and the lower petal rims.
-  const crownBottom = params.species === 'flowering'
+  const crownBottom = liftedCrown(params) && params.species === 'fantasy' ? params.trunkHeight + height * 0.33
+    : params.species === 'flowering' || params.species === 'fruit'
     ? params.trunkHeight + Math.min(0.85, params.crownWidth * 0.11)
     : params.trunkHeight - height * 0.12;
   const center = new THREE.Vector3(
@@ -159,6 +172,18 @@ export function buildCrown(params, rng, noise) {
       crownBottom + (def.y + rng.range(-jitter, jitter) * 0.8) * height,
       (def.z + rng.range(-jitter, jitter)) * halfW,
     );
+    const rounded = liftedCrown(params);
+    if (rounded) {
+      // Stagger two rings of foliage around a central apex.
+      const lower = Math.ceil((count - 1) * 0.57);
+      const low = i <= lower;
+      const angle = (i - 1 + (low ? 0 : 0.45)) * TAU / (low ? lower : count - lower - 1);
+      const reach = i === 0 ? 0 : low ? 0.58 : 0.48;
+      clusterCenter.x = center.x + reach * halfW * Math.cos(angle) + def.x * jitter;
+      clusterCenter.z = reach * halfW * Math.sin(angle) + def.z * jitter;
+      clusterCenter.y = crownBottom + height * ((i === 0 ? 0.75 : low ? 0.27 : 0.59) + rng.range(-0.16, 0.16) * params.scallop);
+      radii.set(halfW * 0.42, height * 0.28, halfW * 0.4).multiplyScalar(Math.sqrt(9 / count));
+    }
 
     // Primary mass plus smaller satellites pushed toward the outside. The
     // satellites must sit far enough out to break the silhouette (offset plus
@@ -174,7 +199,7 @@ export function buildCrown(params, rng, noise) {
         elevation,
         Math.sin(azimuth) * horizontal,
       );
-      const offset = rng.range(0.74, 0.94);
+      const offset = rng.range(0.74, 0.94) * (rounded ? 0.68 : 1);
       const shrink = rng.range(0.56, 0.72) * (0.9 + params.scallop * 0.2);
       lobes.push({
         center: new THREE.Vector3(
@@ -241,7 +266,8 @@ function buildTrunk(params, rng, noise) {
   // Only a shallow plug sits under the contact plane; the trunk shape rounds
   // under there rather than showing a tall cylindrical skirt.
   const baseY = 0.0;
-  const count = 10;
+  const spiral = params.species === 'fantasy' ? params.spiral / 100 : 0;
+  const count = spiral ? 25 : 10;
   const points = [];
   const radii = [];
   const leanX = params.lean * height * 0.34;
@@ -259,7 +285,11 @@ function buildTrunk(params, rng, noise) {
     const z =
       leanZ * bend +
       (noise.fbm(1.7, wobbleSeed + t * 1.3, 8.4, 2) * 0.06 + params.gnarl * 0.025 * Math.cos(t * 4.4)) * wobble;
-    points.push(new THREE.Vector3(x, y, z));
+    // Fade the helix at both ends to keep the buttress and fork seated.
+    const phase = t * TAU * 1.26 + wobbleSeed;
+    const reach = height * 0.19 * spiral * Math.sin(t * Math.PI) ** 2;
+    const twist = height * 0.066 * Math.sin(t * TAU) * Math.sin(t * Math.PI) * (params.trunkWave / 100);
+    points.push(new THREE.Vector3(x + reach * Math.cos(phase) - twist, y, z + Math.abs(reach) * Math.sin(phase)));
     const taperT = Math.pow(t, 0.82);
     let radius = THREE.MathUtils.lerp(params.trunkRadius, params.trunkRadius * params.taper, taperT);
     // A slight upward swelling just below the fork reads as tension in the wood.
@@ -321,6 +351,7 @@ function growBranch({
   outwardOrigin,
 }) {
   const segmentCount = depth === 1 ? 6 : 4;
+  const lifted = liftedCrown(params);
   const points = [start.clone()];
   const radii = [radius];
   let point = start.clone();
@@ -350,7 +381,21 @@ function growBranch({
 
     dir.normalize();
     point = point.clone().addScaledVector(dir, length / segmentCount);
-    clampToCrown(point, crown, depth === 1 ? 0.88 : 0.96, depth === 1 ? 0.9 : 0.98);
+    // A lifted crown needs room for its leaders to fork below the leaves.
+    // Clamping the first segment to the ellipsoid pulls every limb upright.
+    if (!lifted) {
+      clampToCrown(point, crown, depth === 1 ? 0.88 : 0.96, depth === 1 ? 0.9 : 0.98);
+    } else if (depth > 1) {
+      // Ease secondary twigs into the nearest pad without pulling their
+      // attachment off the parent spline or exposing tips through the leaves.
+      const near = crown.clusters.reduce((a, b) =>
+        a.center.distanceToSquared(point) < b.center.distanceToSquared(point) ? a : b);
+      const delta = point.clone().sub(near.center).divide(near.radii);
+      if (delta.lengthSq() > 0.64) {
+        delta.setLength(0.8).multiply(near.radii).add(near.center);
+        point.lerp(delta, t * t);
+      }
+    }
     points.push(point.clone());
 
     const taper = 1 - t * 0.42;
@@ -496,7 +541,8 @@ function buildConiferSkeleton(params, rng, noise) {
   // Branch depth doubles as whorl density here: 8 whorls at depth 2, 18 at 5.
   const whorls = clamp(Math.round(THREE.MathUtils.lerp(8, 18, (levels - 2) / 3)), 8, 18);
   const perWhorl = clamp(Math.round(params.limbs), 2, 5);
-  const startT = 0.34;
+  const even = params.tierSpacing === 'even';
+  const startT = even ? 0.37 : 0.34;
   const endT = 0.97;
   const phase = whorlRng.range(0, TAU);
   // `gnarl` doubles as the irregularity dial for conifers: it nudges whorl
@@ -507,13 +553,14 @@ function buildConiferSkeleton(params, rng, noise) {
   for (let w = 0; w < whorls; w++) {
     const evenT = startT + (endT - startT) * (w / Math.max(1, whorls - 1));
     const t = clamp(
-      evenT + whorlRng.range(-0.022, 0.022) * (0.6 + irregularity * 1.4),
+      evenT + whorlRng.range(-0.022, 0.022) * (0.6 + irregularity * 1.4) * (even ? 0.35 : 1),
       startT,
       endT,
     );
     const radialScale = 1 + whorlRng.range(-0.14, 0.14) * (0.5 + irregularity);
     const coneRadius = baseRadius * Math.pow(1 - t, 1.02) * radialScale;
-    if (coneRadius < 0.12) continue;
+    // A fixed cutoff leaves a bare section below a sapling's apex.
+    if (coneRadius < 0.12 * Math.min(1, (params.age ?? 50) / 100 + 0.5)) continue;
     // The foliage builder wraps leaf rings around these tiers, so record the
     // axis and radius for each whorl instead of making it re-derive them.
     tiers.push({ t, radius: coneRadius, center: sampleAlong(trunk.points, t) });
@@ -614,7 +661,9 @@ function buildWillowCrown(params, rng) {
       const k = i - 1;
       const high = k % 2 !== 0;
       const spacing = TAU / (count - 1);
-      const azimuth = yaw + (k - (high ? 0.2 : 0)) * spacing + rng.range(-0.16, 0.16);
+      const azimuth = params.domeLayout === 'open'
+        ? (count === 5 ? [0.12, -0.94, 3.06, -2.25][k] : Math.PI / 2 + (k + 0.5) * spacing) + yaw * 0.03
+        : yaw + (k - (high ? 0.2 : 0)) * spacing + rng.range(-0.16, 0.16);
       const radial = (high ? 0.55 : 0.7) * rng.range(0.94, 1.06);
       x = Math.cos(azimuth) * radial;
       z = Math.sin(azimuth) * radial;
@@ -843,19 +892,61 @@ function buildPalmSkeleton(params, rng, noise) {
 }
 
 export function buildSkeleton(params, rng, noise) {
-  if (params.species === 'flowering') {
-    return { ...buildBroadleafSkeleton(params, rng.fork('flowering'), noise), species: 'flowering', tiers: [] };
+  if (params.species === 'cactus') return growCactus(params, rng.fork('cactus'));
+  if (params.species === 'bamboo') return growBamboo(params, rng.fork('bamboo'));
+  const skeleton = buildSpecies(params, rng, noise);
+  skeleton.roots ??= buildRoots(params, skeleton.trunk);
+  if (!skeleton.cap) addSnags(skeleton, params, rng.fork('age-snags'));
+  return skeleton;
+}
+
+function buildSpecies(params, rng, noise) {
+  if (params.species === 'fantasy') {
+    const stream = rng.fork('fantasy');
+    if (params.fantasyForm === 'cap') {
+      const trunk = buildTrunk(params, stream.fork('trunk'), noise);
+      const halfH = params.crownHeight * 0.22;
+      return {
+        species: 'fantasy', cap: true, trunk, branches: [], tips: [], tiers: [], needles: false, forkSleeve: false,
+        crown: {
+          center: trunk.fork.clone().addScaledVector(_up, halfH), clusters: [], halfW: params.crownWidth / 2,
+          halfH, crownBottom: trunk.fork.y, crownTop: trunk.fork.y + 2 * halfH,
+        },
+      };
+    }
+    const grow = params.fantasyForm === 'veil' ? buildWillowSkeleton : buildBroadleafSkeleton;
+    return { ...grow(params, stream, noise), species: 'fantasy', tiers: [] };
+  }
+  if (params.species === 'mangrove') {
+    const stream = rng.fork('mangrove');
+    const trunk = buildTrunk(params, stream.fork('trunk'), noise);
+    const roots = growStilts(params, trunk, stream.fork('stilts'));
+    const { center, clusters, branches, tips } = growTropical(
+      { ...params, propRoots: 0 }, trunk, stream.fork('crown'),
+    );
+    return {
+      species: params.species, trunk, roots, branches, tips, tiers: [], needles: false, forkSleeve: true,
+      crown: measureCrown(params, center, clusters, trunk.fork.y),
+    };
+  }
+  if (params.species === 'baobab') {
+    const stream = rng.fork('baobab');
+    return growBaobab(params, buildTrunk(params, stream.fork('trunk'), noise), stream);
+  }
+  if (params.species === 'flowering' || params.species === 'fruit') {
+    return { ...buildBroadleafSkeleton(params, rng.fork(params.species), noise), species: params.species, tiers: [] };
   }
   if (params.species === 'deadwood') {
     const stream = rng.fork('deadwood');
     return growDeadwood(params, buildTrunk(params, stream.fork('trunk'), noise), stream);
   }
-  if (params.species === 'savanna') {
-    const stream = rng.fork('savanna');
+  if (params.species === 'savanna' || params.species === 'tropical' || params.species === 'bonsai') {
+    const stream = rng.fork(params.species);
     const trunk = buildTrunk(params, stream.fork('trunk'), noise);
-    const { center, clusters, branches, tips } = growSavanna(params, trunk, stream);
+    const grow = { tropical: growTropical, savanna: growSavanna, bonsai: growBonsai }[params.species];
+    const { center, clusters, branches, tips } = grow(params, trunk, stream);
     return {
-      species: 'savanna', trunk, branches, tips, tiers: [], needles: false, forkSleeve: true,
+      species: params.species, trunk, branches, tips, tiers: [], needles: false, forkSleeve: params.species !== 'bonsai',
       crown: measureCrown(params, center, clusters, trunk.fork.y),
     };
   }
@@ -892,7 +983,14 @@ function buildBroadleafSkeleton(params, rng, noise) {
     ).normalize();
 
     const dominance = i === leader ? rng.range(1.12, 1.24) : rng.range(0.88, 1.04);
-    const length = limbSpread * rng.range(0.6, 0.78) * dominance;
+    let length = limbSpread * rng.range(0.6, 0.78) * dominance;
+    if (liftedCrown(params)) {
+      const lower = Math.ceil((crown.clusters.length - 1) * 0.57);
+      const target = crown.clusters[1 + Math.floor(i * lower / count)].center;
+      direction.subVectors(target, trunk.fork);
+      length = direction.length() * (i === leader ? 1.1 : 0.93);
+      direction.normalize();
+    }
     const radius = Math.max(
       0.09,
       trunk.topRadius * (count <= 3 ? 0.78 : 0.66) * rng.range(0.94, 1.05),

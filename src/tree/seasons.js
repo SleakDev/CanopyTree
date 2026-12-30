@@ -13,8 +13,8 @@ export function seasonProfile(params) {
   if (!progress || !season || season === 'original') return null;
   const palm = species === 'palm';
   const savanna = species === 'savanna';
-  const evergreen = species === 'conifer';
-  const tropical = palm || savanna;
+  const evergreen = species === 'conifer' || species === 'bamboo';
+  const tropical = palm || savanna || species === 'tropical' || species === 'mangrove';
   const winter = season === 'winter';
   const snow = winter ? params.snowCover / 100 * progress : 0;
   let hue, saturation, retention, size, grass;
@@ -49,6 +49,7 @@ export function seasonProfile(params) {
     grass = '#aa9e53';
   }
   if (palm && season === 'dry') hue = 0.06;
+  if (species === 'baobab' && season === 'dry') retention = 0;
   const spring = season === 'spring';
   const flowers = spring ? Math.min(1, params.blossomDensity * 1.23)
     : season === 'summer' ? params.blossomDensity * 0.28 : 0;
@@ -78,7 +79,8 @@ export function seasonLeaves(foliage, climate, rng, skeleton) {
   const base = new THREE.Vector3();
   // A sparse canopy exposes the gap between the abstract crown surface and
   // real twigs. Pull the last rosettes onto wood as the painted core recedes.
-  const retreat = skeleton.species === 'deadwood' || skeleton.weeping ? 0 : 1 - smoothstep(keep, 0.23, 0.68);
+  const retreat = skeleton.species === 'deadwood' || skeleton.species === 'baobab' || skeleton.weeping
+    ? 0 : 1 - smoothstep(keep, 0.23, 0.68);
   for (const mesh of foliage.meshes) {
     const loss = rng.fork(mesh.name);
     let kept = 0;
@@ -256,7 +258,7 @@ export function createSnow(bark, amount, fronds = null) {
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   const material = new THREE.MeshStandardMaterial({ color: frost, roughness: 1, side: THREE.DoubleSide });
-  applyBarkWind(material, bark.wind, Boolean(fronds));
+  applyBarkWind(material, bark.wind, Boolean(frondFlex));
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = fronds ? 'CanopySnow' : 'Snow';
   return mesh;

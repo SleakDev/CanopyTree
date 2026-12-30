@@ -8,6 +8,7 @@ const TAU = Math.PI * 2;
 export function growDeadwood(params, trunk, rng) {
   const { gnarl, breakage, crownHeight, crownWidth, crownSkew } = params;
   const fall = params.fallAngle / 90;
+  const stout = params.twigProfile === 'stout';
   const twist = rng.fork('twist').sign();
   const height = params.trunkHeight;
   for (const [i, point] of trunk.points.entries()) {
@@ -32,7 +33,7 @@ export function growDeadwood(params, trunk, rng) {
     const lift = length * (params.upBias - params.droop - 0.4) * 0.28;
     const points = [start];
     const radii = [radius];
-    const endRadius = broken ? shape.range(0.48, 0.76) : 0.08;
+    const endRadius = broken ? shape.range(0.48, 0.76) : stout && depth < levels ? 0.36 : 0.08;
     const reach = broken ? shape.range(0.48, 0.85) : 1;
     for (const t of [0.2, 0.43, 0.62, 0.84, 1]) {
       const point = start.clone().addScaledVector(span, t * reach);
@@ -60,16 +61,16 @@ export function growDeadwood(params, trunk, rng) {
     const phase = shape.range(0, TAU);
     for (let i = 0; i < count; i++) {
       const child = stream.fork(`twig-${i}`);
-      const t = 0.29 + (i + child.range(0.1, 0.8)) * 0.6 / count;
+      const t = (stout ? 0.35 : 0.29) + (i + child.range(0.1, 0.8)) * 0.6 / count;
       const direction = curve.getTangent(t);
       const angle = phase + i * 2.4;
       const outward = new THREE.Vector3(Math.cos(angle), child.range(-0.42, 0.55), Math.sin(angle));
       direction.addScaledVector(outward, params.spread * child.range(0.72, 1.48));
       direction.y += params.upBias * 0.78 - params.droop * 0.32 + fall * 0.6;
-      direction.setLength(length * reach * child.range(0.35, 0.59));
+      direction.setLength(length * reach * (stout ? child.range(0.44, 0.68) : child.range(0.35, 0.59)));
       const u = t * (radii.length - 1);
       const thickness = lerp(radii[Math.floor(u)], radii[Math.ceil(u)], u % 1);
-      grow(curve.getPoint(t), direction, Math.max(0.013, thickness * 0.62), depth + 1, child);
+      grow(curve.getPoint(t), direction, Math.max(0.013, thickness * (stout ? 0.76 : 0.62)), depth + 1, child);
     }
   }
 
@@ -78,7 +79,7 @@ export function growDeadwood(params, trunk, rng) {
     const stream = rng.fork(`limb-${i}`);
     const angle = yaw + (i - 1) * TAU / (limbs - 1) + stream.range(-0.32, 0.32);
     const leader = i === 0;
-    const reach = crownWidth * stream.range(0.32, 0.49) * (leader ? 0.18 : 1);
+    const reach = crownWidth * stream.range(0.32, 0.49) * (leader ? 0.18 : stout ? 1.18 : 1);
     const span = new THREE.Vector3(
       Math.cos(angle) * reach + crownSkew * crownWidth * 0.22,
       crownHeight * (leader ? 0.92 : stream.range(0.18, 0.53) + params.upBias * 0.27 - params.droop * 0.23),
@@ -108,13 +109,14 @@ export function weatherWood(geometry, trunk, params, noise) {
   const center = new THREE.Vector3();
   const height = trunk.fork.y;
   const radius = params.trunkRadius * (1 + params.taper) * 0.5;
+  const deadwood = params.species === 'deadwood';
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i);
     const y = position.getY(i);
     const z = position.getZ(i);
     const t = y / height;
     let shade = 1;
-    if (params.hollow && t > 0.2 && t < 0.83) {
+    if (deadwood && params.hollow && t > 0.2 && t < 0.83) {
       curve.getPoint(t, center);
       const dy = (t - 0.52) / 0.2;
       const dx = (x - center.x) / radius;
@@ -132,7 +134,10 @@ export function weatherWood(geometry, trunk, params, noise) {
       moss = params.moss * smoothstep(patch + params.moss * 0.4, 0.51, 0.79) * (1 - smoothstep(t, 1, 1.6));
     }
     const light = shade * color.getX(i);
-    color.setXYZ(i, light * (1 - moss * 0.55), light * (1 + moss * 0.66), light * (1 - moss * 0.82));
+    const green = deadwood ? light : color.getY(i);
+    const blue = deadwood ? light : color.getZ(i);
+    color.setXYZ(i, light * (1 - moss * (deadwood ? 0.55 : 0.74)),
+      green * (1 + moss * (deadwood ? 0.66 : 0.54)), blue * (1 - moss * 0.82));
   }
-  if (params.hollow) geometry.computeVertexNormals();
+  if (deadwood && params.hollow) geometry.computeVertexNormals();
 }

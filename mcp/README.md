@@ -43,7 +43,29 @@ Optional environment variables on the server entry:
 
 ## Two tools
 
-**`canopy_catalog`** returns preset IDs grouped by species. Send `{}` for all families, or `{"species":"conifer"}` for one. To inspect settings, use `{"preset":"blue-fir","group":"scene"}`. Groups are `trunk`, `limbs`, `crown`, `leaves`, `voxel` and `scene`. Omit `group` to see all settings for a preset. Each entry contains its current value and allowed values: `[min,max,step]`, a list of choices, or `"boolean"`.
+**`canopy_catalog`** returns preset IDs grouped by family. Send `{}` for everything or `{"species":"conifer"}` for one family, including its illustrated preset `study-conifer`. To inspect settings, use `{"preset":"blue-fir","group":"scene"}`. Groups are `trunk`, `roots`, `limbs`, `crown`, `leaves`, `details`, `voxel` and `scene`. Omit `group` to see all settings for a preset. Each entry contains its current value and allowed values: `[min,max,step]`, a list of choices, or `"boolean"`.
+
+Use `roots` for `rootLobes` (main root count), `rootFlare`, `rootLength`, `rootThickness`, `rootExposure`, `rootTwist` (degrees), `secondaryRoots`, `buttressHeight` and `rootVariation`.
+
+Tropical adds `propRoots` (0–16, `roots`) and `layerSpread` (0–100, `crown`). Try `{"preset":"banyan","params":{"propRoots":8,"layerSpread":65}}`.
+
+Bamboo uses `trunk` for `caneCount`, `caneHeight` (m), `caneDiameter` (cm), `caneSegments`, `caneSpacing` (cm), `caneFan` (%) and `caneHue` (degrees). Set `sprayStart` (%) in `crown`. Try `{"preset":"jade-bamboo","params":{"caneCount":4,"sprayStart":65}}`.
+
+Baobab adds `trunkSwell` and `shoulderHeight` in `trunk`, `leafCover` in `leaves` and `seedPods` in `details`. Try `{"preset":"african-baobab","params":{"leafCover":25,"seedPods":12}}`.
+
+Bonsai adds `trunkBend`, `cascade`, `padDepth` and the `details` controls `planter`, `potHue`, `potDepth`. Try `{"preset":"cloud-juniper","params":{"trunkBend":-75,"potHue":220}}`. The preset ID `bonsai` still selects the original Broadleaf look.
+
+Mangrove adds `stiltHeight`, `rootArch` and `forkHeight` in `roots`, and `propagules` in `details`. Try `{"preset":"red-mangrove","params":{"stiltHeight":60,"secondaryRoots":8,"forkHeight":70,"propagules":12}}`.
+
+Fruit adds `fruitShape`, `fruitCluster` (1–5 per bunch), `fruitSize` (radius in cm), `stemLength` (%) and `ripeness` (%) in `details`. `fruits` sets the total requested count. Try `{"preset":"sweet-cherry","params":{"fruits":48,"fruitCluster":4,"ripeness":85}}`.
+
+Cactus uses `cactusForm`, `cactusHue`, `ribCount` and `ribDepth` in `trunk`, `stemCount` in `limbs`, and `spineDensity`, `spineLength`, `cactusBlooms`, `cactusBloomSize` and `petalHue` in `details`. Try `{"preset":"prickly-pear","params":{"stemCount":9,"cactusBlooms":4,"petalHue":28}}`.
+
+Fantasy uses `fantasyForm` (`grove`, `veil`, `cap`) and `spiral` in `trunk`, `canopyHue` in `crown`, and `glow`, `glowHue`, `runes`, `crystals` and `wisps` in `details`. GLBs retain emission and omit wisps. Try `{"preset":"crystal-bloom","params":{"crystals":16,"glowHue":150}}`.
+
+Use `leaves` to check species-specific variation controls. For example, `{"preset":"silver-maple","params":{"leafShape":"maple","secondaryShape":"lance","leafMix":30,"clusterColor":15}}` mixes about 30% lance leaves into a maple canopy.
+
+Use `details` for compatible decorations, e.g. `{"preset":"reference","params":{"moss":0.6,"vines":2,"mushrooms":9,"fallenLeaves":60}}`. Snow stays in `scene`, and Flowering blossoms and Palm coconuts stay in `crown`.
 
 **`canopy_generate`** accepts just the changes from a built-in preset. This example generates three variants in a single call:
 
@@ -59,7 +81,7 @@ Optional environment variables on the server entry:
 }
 ```
 
-- Defaults: `reference` (Reference Oak), the preset's seed and one tree. Local defaults to a centered 1024×1024 PNG; HTTP defaults to a link. `width` and `height` accept 128–4096 pixels; height defaults to width. `transparent` hides the studio and ground details.
+- Defaults: `reference` (Cushion Oak), the preset's seed and one tree. Local defaults to a centered 1024×1024 PNG; HTTP defaults to a link. `width` and `height` accept 128–4096 pixels; height defaults to width. `transparent` hides the studio and ground details.
 - `count` accepts 1–10. A batch appends `-1`, `-2`, … to the normalized seed, shortening the base to fit 48 characters. To reproduce one variant, pass the returned seed with `count: 1` and the same preset and overrides.
 - `glb` is static by default. Set `animated: true` and positive `params.wind` for the 12-second wind loop. Detailed or voxelized models can take longer; allow up to three minutes of rendering per batch and adjust the client's timeout accordingly.
 

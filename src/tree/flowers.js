@@ -55,6 +55,9 @@ function flowerGeometry(params, loose = false) {
 
 function flowerBatch(params, count, uniforms, loose = false) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  if (params.species === 'fantasy') {
+    material.emissive.setRGB(1, 0.68, 0.26).multiplyScalar(params.glow / 36);
+  } else if (params.bloomLayout === 'single') material.emissive.setRGB(0.19, 0.083, 0.077);
   material.customProgramCacheKey = () => `flowers:${loose}:${material.vertexColors}`;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -86,18 +89,19 @@ function flowerBatch(params, count, uniforms, loose = false) {
 
 export function addFlowers(foliage, params, rng) {
   const { blossomDensity, blossomSize, flowerDrop } = params;
+  const single = params.bloomLayout === 'single';
   if (!blossomDensity) return;
   const sprays = [];
   let count = 0;
   // Stable per-site streams let the density slider reveal more sprays
   // without moving any existing flowers or consuming leaf randomness.
   for (const [i, anchor] of foliage.anchors.entries()) {
-    if (!rng.chance(blossomDensity)) continue;
+    if (!rng.chance(blossomDensity) || anchor.hidden || (single && anchor.kind === 'tip')) continue;
     const stream = rng.fork(i);
     const hanging = anchor.normal.y < 0.25 ? flowerDrop : 0;
     const length = Math.min(hanging * stream.range(0.65, 1.45), anchor.position.y * 0.8);
     const size = blossomSize * stream.range(0.76, 1.09);
-    const number = length > 0 ? Math.min(12, 2 + Math.round(length / size)) : stream.int(2, 4);
+    const number = length > 0 ? Math.min(12, 2 + Math.round(length / size)) : single ? 1 : stream.int(2, 4);
     sprays.push({ anchor, stream, length, size, number });
     count += number;
   }
@@ -129,12 +133,13 @@ export function addFlowers(foliage, params, rng) {
     const phase = stream.range(0, TAU);
     previous.copy(position);
     for (let j = 0; j < number; j++) {
-      const t = j / (number - 1);
+      const t = j / Math.max(1, number - 1);
       axis.applyAxisAngle(normal, j ? 2.4 : phase);
       direction.copy(normal).addScaledVector(axis, j ? 0.81 : 0.16);
       direction.y += params.petalCup * 0.42;
       direction.normalize();
-      dummy.position.copy(position).addScaledVector(normal, params.leafSize * 0.17 + size * (j ? 0.1 : 0.54))
+      const rise = single ? (params.species === 'fantasy' ? 0.32 : 0.15) : 0.17;
+      dummy.position.copy(position).addScaledVector(normal, params.leafSize * rise + size * (j ? 0.1 : 0.54))
         .addScaledVector(axis, j ? size * (length ? 0.34 : 1.02) : 0);
       dummy.position.y -= length * t;
       dummy.quaternion.setFromUnitVectors(front, direction);

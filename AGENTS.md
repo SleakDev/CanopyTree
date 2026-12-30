@@ -50,7 +50,7 @@ Data flows in one direction:
 
 ```
 index.html
-  ├─ public/thumbs/v3/       pre-rendered preset rail images
+  ├─ public/thumbs/          versioned preset rail images
   └─ src/main.js            app bootstrap, state owner, rebuild loop, export plumbing
        ├─ src/state.js      DEFAULTS, PARAM_META, presets, URL state, saved presets
        ├─ src/ui.js         panel DOM, controls, tabs, modals, shortcuts, mobile sheet
@@ -117,7 +117,8 @@ round-trips through presets and share links.
 ### 2a. Species are structural, and every one keeps the skeleton contract
 
 `state.params.species` is a normal `options` parameter (`broadleaf`, `conifer`, `willow`, `palm`, `savanna`, `deadwood`, `flowering`,
-and future families) and is **not** scene-only: changing it rebuilds the tree. It travels
+`tropical`, `bamboo`, `baobab`, `bonsai`, `mangrove`, `fruit`, `cactus`, `fantasy`)
+and is **not** scene-only: changing it rebuilds the tree. It travels
 through presets, share links, and saved looks like any other value, and a missing value
 normalizes to `broadleaf`.
 
@@ -463,7 +464,9 @@ format changes.
    and `values` (only overrides of `DEFAULTS`).
 2. Keep the order in mind; chips filter the rail by species, and `1`–`9` map to
    positions **within the active species**; `0` selects the tenth when available
-   (47 built-ins: eight broadleaf, five conifer, six willow, five palm, seven savanna, ten deadwood, six flowering).
+    (107 built-ins across 15 families). `src/studies.js` adds 14 family presets
+    and maps legacy `illustrated` settings to independent modifiers. Keep the
+    generators driven by those individual parameters.
 3. Add its image path to `PRESET_THUMBNAILS` in `src/state.js`, then render the art with
    `__canopy.thumbnailData()` and save the result under `public/thumbs/<version>/`.
    Built-ins never generate thumbnails at runtime; only imported looks without art
@@ -563,7 +566,7 @@ __canopy.tree.stats; // { leaves, rosettes, branches, vertices, triangles, ms }
 - Do not change ground/root/floor constants independently.
 - Do not rebuild on every live tick of the expensive voxel sliders.
 - Do not generate preset thumbnails during boot or on the first-paint path; built-in
-  art ships in `public/thumbs/v3/` and only missing art uses the lazy fallback.
+   art ships in `public/thumbs/` and only missing art uses the lazy fallback.
 - Do not add runtime dependencies casually; the project is intentionally small.
 - Do not skin, clone-edit, or otherwise mutate the live bark/foliage geometry while
   exporting; add skin data to export-only clones and dispose them.

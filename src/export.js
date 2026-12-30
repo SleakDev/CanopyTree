@@ -209,6 +209,7 @@ export async function exportTreeGLB(tree, options = {}) {
 
   const group = new THREE.Group();
   group.name = 'CanopyTree';
+  group.position.copy(tree.group.position);
 
   // Preview modes mutate the live materials in place. Restore the authored
   // color and maps on the clones so a GLB never bakes gray or wireframe.
@@ -244,17 +245,17 @@ export async function exportTreeGLB(tree, options = {}) {
   const materials = [];
   const skinned = [];
 
-  const addMesh = (name, geometry, material) => {
+  const addMesh = (name, geometry, material, sway = animated) => {
     materials.push(material);
-    if (animated) applySkinWeights(geometry, height);
-    const mesh = animated ? new THREE.SkinnedMesh(geometry, material) : new THREE.Mesh(geometry, material);
+    if (sway) applySkinWeights(geometry, height);
+    const mesh = sway ? new THREE.SkinnedMesh(geometry, material) : new THREE.Mesh(geometry, material);
     mesh.name = name;
     group.add(mesh);
-    if (animated) skinned.push(mesh);
+    if (sway) skinned.push(mesh);
   };
-  const addAuthoredMesh = (mesh, name, materialName) => {
+  const addAuthoredMesh = (mesh, name, materialName, sway = animated) => {
     let geometry = mesh.geometry;
-    if (animated || geometry.hasAttribute('bend')) {
+    if (sway || geometry.hasAttribute('bend')) {
       geometry = geometry.clone();
       cloned.push(geometry);
       // The procedural studio wind is replaced by the GLB's optional bone rig.
@@ -264,11 +265,14 @@ export async function exportTreeGLB(tree, options = {}) {
     const material = mesh.material.clone();
     material.name = materialName;
     restoreAuthored(material, authoredFor(mesh.material));
-    addMesh(name, geometry, material);
+    addMesh(name, geometry, material, sway);
   };
 
   try {
     addAuthoredMesh(tree.bark.mesh, 'TrunkAndBranches', 'Bark');
+    for (const detail of tree.details) {
+      addAuthoredMesh(detail, detail.name, detail.name, animated && detail.geometry.hasAttribute('bend'));
+    }
     if (tree.snow) addAuthoredMesh(tree.snow, 'Snow', 'Snow');
 
     const foliage = tree.foliage;
@@ -281,6 +285,7 @@ export async function exportTreeGLB(tree, options = {}) {
       cloned.push(leafGeometry);
       const leafMaterial = new THREE.MeshStandardMaterial({
         name: 'Leaves',
+        emissive: (authoredFor(foliage.material) ?? foliage.material).emissive,
         map: foliage.texture,
         alphaTest: 0.45,
         vertexColors: true,
@@ -295,6 +300,7 @@ export async function exportTreeGLB(tree, options = {}) {
       const flowers = bakeLeafMeshes([foliage.blooms, foliage.stems]);
       cloned.push(flowers);
       addMesh('Blossoms', flowers, new THREE.MeshStandardMaterial({
+        emissive: (authoredFor(foliage.blooms.material) ?? foliage.blooms.material).emissive,
         name: 'Petals', vertexColors: true, side: THREE.DoubleSide, roughness: 0.72,
       }));
     }

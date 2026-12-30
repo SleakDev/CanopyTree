@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
-  PARAM_GROUPS, PARAM_META, PRESETS, SPECIES, controlsForSpecies,
+  PARAM_GROUPS, PARAM_META, PRESETS, SPECIES, presetsForSpecies, controlsForSpecies,
   normalizeParams,
 } from '../src/state.js';
 
@@ -18,7 +18,7 @@ function controls(preset, groupId) {
   const keys = [];
   for (const group of PARAM_GROUPS) {
     if (groupId && groupId !== group.id) continue;
-    keys.push(...controlsForSpecies(group, preset.species));
+    keys.push(...controlsForSpecies(group, preset.species, preset.params));
     if (group.id === 'scene') keys.push('groundProps');
   }
   return keys.filter(key => key !== 'voxelPreview');
@@ -45,7 +45,7 @@ function inspect({ species, preset, group }) {
   if (!preset) {
     if (group) throw new Error('Specify a preset to inspect a control group.');
     return reply(Object.fromEntries(SPECIES.filter(item => !species || item.id === species)
-      .map(({ id }) => [id, PRESETS.filter(item => item.species === id).map(item => item.id)])));
+      .map(({ id }) => [id, presetsForSpecies(id).map(item => item.id)])));
   }
   const look = presetById(preset);
   if (species && species !== look.species) throw new Error(`Preset belongs to ${look.species}.`);
@@ -57,7 +57,7 @@ function inspect({ species, preset, group }) {
 
 function treeParams({ preset, seed, params, animated, formats }) {
   const look = presetById(preset);
-  const allowed = new Set(controls(look));
+  const allowed = new Set(controls({ ...look, params: { ...look.params, ...params } }));
   for (const [key, value] of Object.entries(params)) {
     if (!allowed.has(key)) throw new Error(`Unknown control ${key.slice(0, 60)} for ${preset}. Check canopy_catalog.`);
     const { type, min, max, step } = PARAM_META[key];

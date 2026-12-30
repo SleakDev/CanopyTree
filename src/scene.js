@@ -202,6 +202,40 @@ export function createViewer(container) {
   shadowGroup.add(shadowA, shadowB);
   scene.add(shadowGroup);
 
+  // These belong to the floor, so transparent captures and GLBs omit them.
+  // Share the existing shadow plane and material across all contact points.
+  let contacts;
+  const stamp = new THREE.Object3D();
+  stamp.rotation.x = -Math.PI / 2;
+  function setDetailShadows(details) {
+    shadowB.visible = !details.some(mesh => mesh.raisedBase);
+    let count = 0;
+    for (const mesh of details) if (mesh.visible && mesh.contacts) count += mesh.contacts.length;
+    if (contacts) contacts.visible = count > 0;
+    if (!count) return;
+    if (!contacts || contacts.instanceMatrix.count < count) {
+      if (contacts) {
+        contacts.removeFromParent();
+        contacts.dispose();
+      }
+      contacts = new THREE.InstancedMesh(shadowB.geometry, shadowMaterialB, 2 ** Math.ceil(Math.log2(count)));
+      contacts.frustumCulled = false;
+      contacts.renderOrder = 2;
+      shadowGroup.add(contacts);
+    }
+    contacts.count = 0;
+    for (const mesh of details) {
+      if (!mesh.visible || !mesh.contacts) continue;
+      for (const { x, z, width, depth } of mesh.contacts) {
+        stamp.position.set(x, 0.005, z);
+        stamp.scale.set(width, depth, 1);
+        stamp.updateMatrix();
+        contacts.setMatrixAt(contacts.count++, stamp.matrix);
+      }
+    }
+    contacts.instanceMatrix.needsUpdate = true;
+  }
+
   // A matte studio floor just above the contact plane. It hides the buried
   // trunk base and gives the roots a surface to meet, then fades into the
   // backdrop so there is no horizon line.
@@ -277,7 +311,7 @@ export function createViewer(container) {
     }
   }
 
-  function frame(box, { bottomInset = 0, topInset = 0, species, seasonal = false } = {}) {
+  function frame(box, { bottomInset = 0, topInset = 0, species, seasonal = false, age = 50, rootReach = 0, fitView = 'close' } = {}) {
     if (!box || box.isEmpty()) return;
     viewBox.copy(box);
     const size = box.getSize(new THREE.Vector3());
@@ -298,16 +332,19 @@ export function createViewer(container) {
     const rim = species === 'savanna' ? size.z * 0.38 : 0;
     // Deadwood has long exposed toes close to the camera and no canopy
     // around the upper twigs to provide the usual breathing room.
-    const rootMargin = species === 'deadwood' ? size.z * 0.46 : 0;
+    const rootMargin = Math.max(species === 'deadwood' ? size.z * 0.46 : 0, rootReach);
     // Blossoms on the near face of a wide crown can project past its flat bounds.
-    const flowerMargin = species === 'flowering' ? size.z * 0.24 : 0;
+    const flowerMargin = ['flowering', 'tropical', 'fruit'].includes(species) ? size.z * 0.24 : 0;
     // After leaf loss, a bare twig near the camera can define several box
     // extremes at once. Allow for its depth without stacking family margins.
-    const seasonMargin = seasonal ? size.z * 0.39 : 0;
+    // The nearest buttresses of an old tree project below the trunk center.
+    const depthMargin = size.z * (seasonal ? 0.39 : Math.max(0, age - 50) * 0.006);
+    const wide = fitView === 'wide';
+    const margin = species === 'savanna' || species === 'deadwood' ? 1.04 : species === 'conifer' ? 1.19 : 1.26;
     const distance = Math.max(
-      fitHeight + Math.max(seasonMargin, rim + rootMargin + flowerMargin),
-      fitWidth + Math.max(seasonMargin, rim * 0.5 + rootMargin * 0.65 + flowerMargin),
-    );
+      fitHeight + Math.max(depthMargin, rim, rootMargin, flowerMargin),
+      fitWidth + Math.max(depthMargin, rim * 0.5, rootMargin * 0.65, flowerMargin),
+    ) * (wide ? margin : 1);
 
     const worldPerPixel = (2 * distance * Math.tan(vFov / 2)) / viewHeight;
     const target = center.clone();
@@ -318,7 +355,9 @@ export function createViewer(container) {
     if (species === 'deadwood') target.y -= size.y * 0.018;
 
     controls.target.copy(target);
-    const direction = new THREE.Vector3(0.05, 0.025, 1).normalize();
+    const elevation = wide ? 0.095 : species === 'cactus' ? Math.min(0.52, size.x / size.y * 0.25)
+      : species === 'bonsai' ? 0.13 : 0.025;
+    const direction = new THREE.Vector3(0.05, elevation, 1).normalize();
     camera.position.copy(target).addScaledVector(direction, distance);
     camera.near = Math.max(0.1, distance * 0.04);
     camera.far = distance * 8;
@@ -449,6 +488,7 @@ export function createViewer(container) {
     shadowGroup,
     floor,
     setFurniture,
+    setDetailShadows,
     resize,
     frame,
     setSun,
@@ -464,6 +504,7 @@ export function createViewer(container) {
     dispose: () => {
       running = false;
       resizeObserver.disconnect();
+      contacts?.dispose();
       controls.dispose();
       renderer.dispose();
     },

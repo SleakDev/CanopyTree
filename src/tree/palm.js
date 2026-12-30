@@ -6,7 +6,7 @@ import { applyBarkBend, applyBarkWind } from './bark.js';
 const TAU = Math.PI * 2;
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
-function buildFrond(params, trunk, rng, azimuth, length, layer) {
+function buildFrond(params, trunk, rng, azimuth, length, layer, hueOffset) {
   const positions = [];
   const colors = [];
   const flex = [];
@@ -30,7 +30,8 @@ function buildFrond(params, trunk, rng, azimuth, length, layer) {
   // Older skirt fronds turn first; leave the central spear green.
   const dry = params.season === 'dry' ? params.seasonProgress / 100 : 0;
   const hue = (bud ? 77 : upper ? 81 : 92) + params.leafHue * 66 + rng.range(-4, 4)
-    - dry * (bud ? 0 : upper ? 12 : 56);
+    - dry * (bud ? 0 : upper ? 12 : 56) + hueOffset;
+  const tipShift = -params.leafGradient * 0.47;
   const saturation = clamp(params.leafSaturation * 0.82, 0, 1);
   const notchDepth = lerp(0.22, 0.60, params.scallop);
   const stagger = rng.range(-0.038, 0.038);
@@ -97,7 +98,7 @@ function buildFrond(params, trunk, rng, azimuth, length, layer) {
       const light = (upper || bud ? 0.445 : 0.40) + t * 0.045
         + across * params.leafContrast * 0.034;
       const shade = face < 0 ? light - 0.11 : face === 0 ? light - 0.042 : light;
-      color.setHSL((hue + (face < 0 ? 9 : 0)) / 360, saturation, shade, THREE.SRGBColorSpace);
+      color.setHSL((hue + (face < 0 ? 9 : 0) + tipShift * t * t) / 360, saturation, shade, THREE.SRGBColorSpace);
       colors.push(color.r, color.g, color.b);
       flex.push(t * t);
     }
@@ -114,7 +115,9 @@ function buildFrond(params, trunk, rng, azimuth, length, layer) {
   sample(1, center);
   positions.push(center.x, center.y, center.z, origin.x, origin.y, origin.z);
   color.setHSL(hue / 360, saturation, 0.43, THREE.SRGBColorSpace);
-  colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
+  const baseColor = color.clone();
+  color.setHSL((hue + tipShift) / 360, saturation, 0.43, THREE.SRGBColorSpace);
+  colors.push(color.r, color.g, color.b, baseColor.r, baseColor.g, baseColor.b);
   flex.push(1, 0);
   const last = tip - stride;
   for (let col = 0; col < stride; col++) {
@@ -179,6 +182,8 @@ function buildCoconuts(trunk, rng) {
 
 export function createPalmFoliage(params, skeleton, seed, bark) {
   const rng = new Rng(`${seed}:palm-foliage`);
+  const sizes = rng.fork('frond-size');
+  const colors = rng.fork('frond-color');
   const { trunk, crown } = skeleton;
   const count = Math.round(params.frondCount);
   const upperCount = Math.round((count - 1) / 2);
@@ -193,14 +198,16 @@ export function createPalmFoliage(params, skeleton, seed, bark) {
       const around = TAU * i / layer.count;
       // Vary the gaps in the lower skirt so the wide front panels and the
       // edge-on side arches read as separate fronds when they overlap.
-      const fan = layer.name === 'lower' ? 0.60 * Math.sin(around + 1.10) : 0;
+      const fan = layer.name === 'lower' ? (params.frondSpacing === 'even' ? 0.14 : 0.60) * Math.sin(around + 1.10) : 0;
       const azimuth = phase + layer.offset + around + fan + rng.range(-0.13, 0.13);
       const skew = 1 + Math.cos(azimuth) * params.crownSkew * 0.24;
       const length = crown.halfW * skew * rng.range(0.84, 1.08);
-      parts.push(buildFrond(params, trunk, rng, azimuth, length, layer.name));
+      const scale = 1 + sizes.range(-0.32, 0.32) * params.sizeVariation / 100;
+      const tint = colors.range(-params.clusterColor, params.clusterColor);
+      parts.push(buildFrond(params, trunk, rng, azimuth, length * scale, layer.name, tint));
     }
   }
-  parts.push(buildFrond(params, trunk, rng, phase + 1, crown.halfW * 0.18, 'bud'));
+  parts.push(buildFrond(params, trunk, rng, phase + 1, crown.halfW * 0.18, 'bud', 0));
   const geometry = mergeGeometries(parts);
   for (const part of parts) part.dispose();
   const height = bark.mesh.geometry.boundingBox.max.y;

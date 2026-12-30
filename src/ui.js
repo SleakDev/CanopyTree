@@ -3,6 +3,7 @@ import {
   PARAM_GROUPS,
   PARAM_META,
   PRESETS,
+  presetsForSpecies,
   SPECIES,
   clampParam,
   controlsForSpecies,
@@ -11,7 +12,7 @@ import {
 import { randomSeed, sanitizeSeed } from './rng.js';
 
 const numberFormat = new Intl.NumberFormat('en-US');
-const SCENE_ONLY = new Set(['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'groundProps', 'quality', 'voxelPreview']);
+const SCENE_ONLY = new Set(['wind', 'sunAzimuth', 'sunElevation', 'sunIntensity', 'backdrop', 'groundProps', 'groundLayout', 'fitView', 'quality', 'voxelPreview']);
 const LEAF_ICON = `
   <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
     <path d="M16 27V14.5m0 0c-6.5 0-9.5-4.4-9.5-9.2C12.8 5.3 16 8.3 16 14.5Zm0 3.2c6.1 0 9.4-3.8 9.4-8.3-5.6 0-9.4 3.3-9.4 8.3Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -197,6 +198,7 @@ export function createUI(options) {
         paint(next);
         onParamChange(key, next, 'commit');
         if (key === 'voxelize') updateState('voxelPreview', getParams().voxelPreview);
+        if (key === 'planter') syncPotControls(getParams());
         if (!SCENE_ONLY.has(key)) markCustom();
         dismissHint();
       });
@@ -236,6 +238,9 @@ export function createUI(options) {
           };
           paintSwatch();
           themeSwatchUpdates.push(paintSwatch);
+        } else if (option.path) {
+          button.innerHTML = `<svg viewBox="0 0 160 256" aria-hidden="true"><path d="${option.path}"/></svg>${option.label}`;
+          group.classList.add('leaf-shapes');
         } else {
           button.textContent = option.label;
         }
@@ -286,11 +291,15 @@ export function createUI(options) {
     input.setAttribute('aria-label', meta.label);
 
     wrapper.append(head, input);
-    if (key === 'quality') {
+    if (meta.scale) {
       const scale = document.createElement('div');
       scale.className = 'quality-scale';
       scale.setAttribute('aria-hidden', 'true');
-      scale.innerHTML = '<span>Low</span><span>Medium</span><span>High</span>';
+      for (const text of meta.scale) {
+        const label = document.createElement('span');
+        label.textContent = text;
+        scale.append(label);
+      }
       wrapper.append(scale);
       input.setAttribute('aria-description', meta.hint);
     }
@@ -466,11 +475,38 @@ export function createUI(options) {
     panel.dataset.panel = group.id;
     panel.hidden = group.id !== activeTab;
     const extra = group.deadwoodControls?.filter((key) => !group.controls.includes(key)) ?? [];
-    const keys = [...(group.floweringExtra ?? []), ...extra, ...group.controls, ...(group.palmControls ?? []), ...(group.deadwoodExtra ?? [])];
+    const bambooExtra = group.bambooControls?.filter(key => !group.controls.includes(key)) ?? [];
+    const cactusExtra = group.cactusControls?.filter(key => !group.controls.includes(key)) ?? [];
+    const keys = [...Object.keys(group.modifiers ?? {}), ...(group.fantasyExtra ?? []), ...cactusExtra, ...(group.mangroveExtra ?? []), ...(group.bonsaiExtra ?? []), ...(group.baobabExtra ?? []), ...bambooExtra,
+      ...(group.tropicalExtra ?? []), ...(group.floweringExtra ?? []), ...(group.fruitExtra ?? []), ...extra,
+      ...group.controls, ...(group.palmControls ?? []), ...(group.deadwoodExtra ?? [])];
     for (const key of new Set(keys)) {
       panel.appendChild(makeControl(key));
     }
     if (group.randomizable) addVariationTools(panel, group);
+    if (group.id === 'details') {
+      const links = document.createElement('div');
+      links.className = 'detail-links';
+      for (const [key, tabId, label] of [
+        ['season', 'scene', 'Winter snow'],
+        ['blossomDensity', 'crown', 'Blossoms'],
+        ['palmCoconuts', 'crown', 'Coconuts'],
+      ]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.detailLink = key;
+        button.textContent = `${label} ↗`;
+        button.addEventListener('click', () => {
+          selectTab(tabId);
+          const target = key === 'season' && getParams().season === 'winter' ? 'snowCover' : key;
+          const row = dom.paramPanel.querySelector(`[data-control-key="${target}"]`);
+          row.querySelector('input, button')?.focus();
+          row.scrollIntoView({ block: 'nearest' });
+        });
+        links.append(button);
+      }
+      panel.querySelector('.variation-bar').after(links);
+    }
     dom.paramPanel.appendChild(panel);
   }
 
@@ -565,7 +601,7 @@ export function createUI(options) {
   }
 
   function setActiveSpecies(id) {
-    const next = SPECIES.some((species) => species.id === id) ? id : 'broadleaf';
+    const next = SPECIES.some(group => group.id === id) ? id : 'broadleaf';
     activeSpecies = next;
     for (const chip of dom.speciesChips?.querySelectorAll('[data-species]') ?? []) {
       const active = chip.dataset.species === next;
@@ -574,7 +610,7 @@ export function createUI(options) {
       chip.tabIndex = active ? 0 : -1;
     }
     for (const card of dom.presetRail.querySelectorAll('.look-card[data-preset]')) {
-      card.hidden = card.dataset.species !== next;
+      card.hidden = !card.classList.contains('is-custom') && card.dataset.species !== next;
     }
   }
 
@@ -1157,7 +1193,7 @@ export function createUI(options) {
     const note = document.createElement('div');
     note.className = 'help-note';
     note.textContent =
-      `Explore ${PRESETS.length} presets across ${SPECIES.length} families above the Looks rail. Try Deadwood → Haunted Oak, then adjust Limbs → Breakage or add Leaf buds under Leaves. The same seed and settings reproduce your tree. Share copies a link; Export downloads a PNG or GLB. Hidden branches, hidden leaves, preview shading and the voxel grid stay out of exports.`;
+      `Explore ${PRESETS.length} presets across ${SPECIES.length} families above the Looks rail. Try Deadwood → Moss Hollow, then adjust Limbs → Breakage or add Leaf buds under Leaves. The same seed and settings reproduce your tree. Share copies a link; Export downloads a PNG or GLB. Hidden branches, hidden leaves, preview shading and the voxel grid stay out of exports.`;
     modal.appendChild(note);
 
     const links = document.createElement('div');
@@ -1365,7 +1401,8 @@ export function createUI(options) {
       } else {
         const windLabel = windAnimation ? 'animated 12 s loop' : 'static pose';
         const branchLabel = stats.foliageLabel === 'fronds' ? 'single trunk' : `${numberFormat.format(stats.branches)} limbs`;
-        summary.innerHTML = `<span>Model</span><strong>${numberFormat.format(stats.leaves)} ${stats.foliageLabel} · ${branchLabel} · ${windLabel}</strong>`;
+        const model = stats.stems ? stemLabel(stats.stems) : `${numberFormat.format(stats.leaves)} ${stats.foliageLabel} · ${branchLabel}`;
+        summary.innerHTML = `<span>Model</span><strong>${model} · ${windLabel}</strong>`;
       }
     };
 
@@ -1713,13 +1750,21 @@ export function createUI(options) {
     document.querySelector('[data-control-key="snowCover"]').hidden = season !== 'winter';
   }
 
+  function syncPotControls({ species, planter }) {
+    const panel = document.getElementById('panel-details');
+    for (const key of ['potShape', 'potHue', 'potDepth']) {
+      panel.querySelector(`[data-control-key="${key}"]`).hidden = species !== 'bonsai' || !planter;
+    }
+    paintLocks(panel);
+  }
+
   function syncParams(params, presetId) {
     for (const key of Object.keys(PARAM_META)) {
       updateState(key, params[key]);
     }
     for (const group of PARAM_GROUPS) {
       const panel = document.getElementById(`panel-${group.id}`);
-      const keys = controlsForSpecies(group, params.species);
+      const keys = controlsForSpecies(group, params.species, params);
       const tab = document.getElementById(`tab-${group.id}`);
       tab.hidden = keys.length === 0;
       if (tab.hidden && activeTab === group.id) selectTab('trunk');
@@ -1729,6 +1774,10 @@ export function createUI(options) {
       if (group.randomizable) paintLocks(panel);
     }
     syncSeasonControls(params);
+    syncPotControls(params);
+    for (const link of dom.paramPanel.querySelectorAll('[data-detail-link]')) {
+      link.hidden = !PARAM_GROUPS.some(group => controlsForSpecies(group, params.species).includes(link.dataset.detailLink));
+    }
     paintViewControls();
     dom.seedInput.value = params.seed;
     if (seedHistory[seedIndex] !== params.seed) {
@@ -1736,7 +1785,7 @@ export function createUI(options) {
       seedHistory.push(params.seed);
       seedIndex = seedHistory.length - 1;
     }
-    setActiveSpecies(params.species ?? 'broadleaf');
+    setActiveSpecies(params.species);
     setActivePreset(presetId);
   }
 
@@ -1756,8 +1805,13 @@ export function createUI(options) {
     }
   }
 
+  function stemLabel(n) {
+    return `${n} ${n === 1 ? 'stem' : 'stems'}`;
+  }
+
   function renderStats(nextStats) {
-    const count = nextStats.leaves ? `${numberFormat.format(nextStats.leaves)} ${nextStats.foliageLabel}` : `${nextStats.branches} limbs`;
+    const count = nextStats.stems ? stemLabel(nextStats.stems)
+      : nextStats.leaves ? `${numberFormat.format(nextStats.leaves)} ${nextStats.foliageLabel}` : `${nextStats.branches} limbs`;
     dom.stats.textContent = `${count} · ${numberFormat.format(nextStats.triangles)} tris`;
     dom.time.textContent = `${Math.round(nextStats.ms)} ms`;
   }
@@ -1827,7 +1881,7 @@ export function createUI(options) {
     } else if (event.key === '?') {
       openHelp();
     } else if (/^[0-9]$/.test(event.key)) {
-      const visible = PRESETS.filter((preset) => preset.species === activeSpecies);
+      const visible = presetsForSpecies(activeSpecies);
       const preset = visible[event.key === '0' ? 9 : Number(event.key) - 1];
       if (preset) onPresetSelect(preset.id);
     } else if (key === 'e') {

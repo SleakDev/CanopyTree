@@ -1051,8 +1051,7 @@ input[type="range"]::-moz-range-thumb {
 
 .tabs {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px;
   padding: 3px;
   margin-bottom: 15px;
@@ -1096,6 +1095,12 @@ input[type="range"]::-moz-range-thumb {
   background: var(--sunken);
 }
 
+[data-control-key="cactusForm"] .segmented,
+[data-control-key="fruitShape"] .segmented {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .segmented button {
   height: 27px;
   padding: 0 8px;
@@ -1104,6 +1109,36 @@ input[type="range"]::-moz-range-thumb {
   font-weight: 550;
   color: var(--muted);
   transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.segmented.leaf-shapes button {
+  height: 49px;
+  padding: 0;
+}
+
+.detail-links {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.detail-links button {
+  color: var(--accent-strong);
+  font-size: 11px;
+  font-weight: 600;
+  min-height: 28px;
+}
+
+.leaf-shapes svg {
+  display: block;
+  margin: 0 auto 3px;
+  height: 24px;
+  fill: currentColor;
+  transform: rotate(24deg);
+}
+
+.leaf-shapes .is-active svg {
+  color: var(--accent);
 }
 
 .segmented button.is-active {

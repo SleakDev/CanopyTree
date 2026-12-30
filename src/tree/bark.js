@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { weatherWood } from './deadwood.js';
+import { caneGeometry } from './bamboo.js';
+import { cactusGeometry } from './cactus.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
 import { Rng } from '../rng.js';
@@ -296,6 +298,7 @@ function woodSegments(params, high, low, depth = 0) {
 /** Hand-built trunk so the buttress lobes stay locked to world-space angles. */
 function createTrunkGeometry(params, trunk, noise, seedPhase) {
   const willow = params.species === 'willow';
+  const baobab = params.species === 'baobab';
   const palm = params.species === 'palm';
   const radialSegments = woodSegments(params, palm ? 14 : willow ? 64 : 40, palm ? 8 : willow ? 16 : 12);
   const rings = woodSegments(params, palm ? 160 : 96, palm ? 48 : 24);
@@ -306,6 +309,18 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
   const indices = [];
   const ridgeCount = 9 + Math.round(params.barkRidge * 4);
   const knotAngle = Math.PI * 0.5 + Math.sin(seedPhase) * 0.68;
+  const age = ((params.age ?? 50) - 50) / 50;
+  const knots = [];
+  if (params.knots && !palm) {
+    const stream = new Rng(params.seed).fork('trunk-knots');
+    for (let i = 0; i < Math.round(params.knots); i++) {
+      knots.push({
+        angle: Math.PI / 2 + i * 2.4 + stream.range(-0.38, 0.38),
+        t: [0.61, 0.35, 0.52, 0.27, 0.69, 0.43][i] + stream.range(-0.03, 0.03),
+        size: stream.range(0.8, 1.12),
+      });
+    }
+  }
 
   for (let i = 0; i <= rings; i++) {
     const t = i / rings;
@@ -320,6 +335,8 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
     const carved = willow
       ? smoothstep(0.16, 0.37, t) * (1 - smoothstep(0.76, 1, t))
       : 0;
+    const knot = willow ? carved * (1 + Math.min(0, age))
+      : palm ? 0 : Math.max(0, age) * smoothstep(0.21, 0.34, t) * (1 - smoothstep(0.58, 0.74, t));
 
     for (let j = 0; j <= radialSegments; j++) {
       const theta = (j / radialSegments) * TAU;
@@ -329,17 +346,17 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
       let relief = 0.085 * ridgeWave + 0.028 * fineWave;
       const groove = ridgeWave * 0.5 + 0.5;
       let shade = 0.58 + groove * 0.42 + 0.04 * fineWave;
-      if (carved > 0) {
+      if (knot > 0) {
         const across = Math.atan2(Math.sin(theta - knotAngle), Math.cos(theta - knotAngle));
         const knotY = (t - 0.45) / 0.13;
-        const eye = Math.hypot((across - knotY * 0.08) / 0.28, knotY);
+        const eye = Math.hypot((across - knotY * 0.08) / (0.28 + Math.max(0, age) * 0.13), knotY);
         const twist = 0.72 * Math.sin(t * 5.7 + seedPhase) + 0.2 * knotY * Math.exp(-eye * eye);
         const grain = theta * 7 + twist + ridgeNoise * 2.8;
         const channel = ((1 - Math.cos(grain)) * 0.5) ** 3;
         const lip = Math.exp(-(((eye - 0.88) / 0.28) ** 2));
         const hollow = Math.exp(-eye * eye * 2.8);
-        relief = THREE.MathUtils.lerp(relief, 0.075 - 0.20 * channel + lip * 0.12 - hollow * 0.17, carved);
-        shade = THREE.MathUtils.lerp(shade, 0.97 - 0.4 * channel + 0.12 * lip - 0.32 * hollow, carved);
+        relief = THREE.MathUtils.lerp(relief, 0.075 - 0.20 * channel + lip * 0.12 - hollow * 0.17, knot);
+        shade = THREE.MathUtils.lerp(shade, 0.97 - 0.4 * channel + 0.12 * lip - 0.32 * hollow, knot);
       }
 
       if (palm) {
@@ -352,7 +369,23 @@ function createTrunkGeometry(params, trunk, noise, seedPhase) {
         );
         relief = scar * 0.18;
       }
-      const radial = radiusBase * (1 + params.barkRidge * relief);
+      let bump = 0;
+      for (const scar of knots) {
+        const dy = (t - scar.t) / (0.093 * scar.size);
+        if (Math.abs(dy) > 1.6) continue;
+        const width = baobab ? Math.min(0.32, trunk.fork.y * 0.073 / radiusBase) : 0.39;
+        const dx = 2 * Math.sin((theta - scar.angle) / 2) / (width * scar.size);
+        const d = Math.hypot(dx, dy);
+        if (d > 1.6) continue;
+        const lip = Math.exp(-(((d - 0.85) / 0.31) ** 2));
+        const pit = 1 - smoothstep(0.25, 0.76, d);
+        // Keep the eye above the overlapping base sleeve and recess it
+        // relative to the rim, so the sleeve never cuts through the center.
+        bump += 0.23 * lip + 0.055 * pit;
+        shade *= 1 + 0.36 * lip - 0.83 * pit;
+      }
+      if (baobab) bump *= Math.min(1, 0.41 / radiusBase);
+      const radial = radiusBase * (1 + params.barkRidge * relief + bump);
       const x = center.x + Math.cos(theta) * radial;
       const z = center.z + Math.sin(theta) * radial;
       const y =
@@ -471,9 +504,12 @@ function createBranchGeometry(branch, params, noise, seedPhase, draft) {
   const length = Math.max(0.12, curve.getLength());
   const carved = (params.species === 'willow' || params.species === 'deadwood') && branch.depth === 1;
   const sides = carved ? 24 : branch.depth === 1 ? 14 : branch.depth === 2 ? 10 : branch.depth === 3 ? 8 : 6;
-  const radialSegments = woodSegments(params, sides, Math.max(4, Math.ceil(sides / 3)), branch.depth);
+  const voxelLevel = branch.stilt ? 0 : branch.depth;
+  const radialSegments = woodSegments(params, sides, Math.max(4, Math.ceil(sides / 3)), voxelLevel);
   const fullRings = clamp(Math.ceil(length * 7) + 3, 5, 22);
-  const rings = woodSegments(params, fullRings, Math.ceil(fullRings * 0.4), branch.depth);
+  // Sample every stilt control point, including the foot on the soil plane.
+  const rings = branch.stilt ? 6 * woodSegments(params, 4, 2, voxelLevel)
+    : woodSegments(params, fullRings, Math.ceil(fullRings * 0.4), voxelLevel);
   const positions = [];
   const uvs = [];
   const colors = [];
@@ -582,14 +618,11 @@ function createBranchGeometry(branch, params, noise, seedPhase, draft) {
  * under the trunk's surface except where a toe protrudes, so the toes grow out
  * of the trunk as one continuous surface instead of separate welded tubes.
  */
-function createRootSleeve(params, skeleton, noise, phase, rng, draft) {
+function createRootSleeve(params, skeleton, noise, phase, draft) {
   const trunk = skeleton.trunk;
-  const willow = params.species === 'willow';
   const palm = params.species === 'palm';
   const base = trunk.points[0];
-  const rootRng = rng.fork('roots');
-  const rootCount = clamp(Math.round(params.rootLobes), 3, 8);
-  const flareScale = 0.35 + 0.48 * params.rootFlare;
+  const { roots } = skeleton;
   // Only the lower trunk contributes to the base union; trim the rest.
   let trunkSlice = trunk.points.length;
   for (let i = 0; i < trunk.points.length; i++) {
@@ -601,77 +634,42 @@ function createRootSleeve(params, skeleton, noise, phase, rng, draft) {
   const chains = [];
   const bounds = new THREE.Box3();
   const corner = new THREE.Vector3();
-  const addChain = (points, radii) => {
+  const addChain = (points, radii, secondary = false) => {
+    const box = new THREE.Box3();
     // The radius varies linearly between endpoints, so the endpoint spheres
     // bound each tapered segment, including the rounded nose of a root.
     for (const [i, point] of points.entries()) {
-      bounds.expandByPoint(corner.setScalar(-radii[i]).add(point));
-      bounds.expandByPoint(corner.setScalar(radii[i]).add(point));
+      box.expandByPoint(corner.setScalar(-radii[i]).add(point));
+      box.expandByPoint(corner.setScalar(radii[i]).add(point));
     }
-    chains.push(packChain(points, radii));
+    bounds.union(box);
+    chains.push({ ...packChain(points, radii), box, secondary });
   };
+  const baobab = skeleton.species === 'baobab';
   addChain(trunk.points.slice(0, trunkSlice), trunk.radii.slice(0, trunkSlice));
-  let maxThick = 0;
-
-  for (let i = 0; i < rootCount; i++) {
-    const angle = (TAU * i - phase) / rootCount + rootRng.range(-0.16, 0.16) * (TAU / rootCount);
-    const thick = params.trunkRadius * rootRng.range(0.38, 0.5) * flareScale;
-    const reach = params.trunkRadius * rootRng.range(1.35, 1.65) * flareScale
-      * (params.species === 'deadwood' ? 1.66 : willow ? 1.14 : 1);
-    const ankle = (palm ? 0.28 + params.trunkRadius * 0.21 : 0.4 + params.trunkRadius * 0.35)
-      * rootRng.range(0.82, 1.12);
-    const top = ankle + params.trunkRadius * rootRng.range(0.7, 1.0);
-    maxThick = Math.max(maxThick, thick);
-    const ca = Math.cos(angle);
-    const sa = Math.sin(angle);
-    const toe = new THREE.Vector3(
-      base.x + ca * reach,
-      thick * 0.12,
-      base.z + sa * reach,
-    );
-    const nose = toe
-      .clone()
-      .add(new THREE.Vector3(ca * 0.32, -0.2, sa * 0.32).multiplyScalar(thick));
-    const points = [
-      new THREE.Vector3(base.x + ca * params.trunkRadius * 0.05, top, base.z + sa * params.trunkRadius * 0.05),
-      new THREE.Vector3(base.x + ca * params.trunkRadius * 0.55, ankle * 0.7, base.z + sa * params.trunkRadius * 0.55),
-      new THREE.Vector3(base.x + ca * params.trunkRadius * 0.9, ankle * 0.25, base.z + sa * params.trunkRadius * 0.9),
-      toe,
-      nose,
-    ];
-    const radii = [
-      thick * 0.15,
-      thick,
-      thick * 0.92,
-      thick * (willow ? 0.64 : 0.82),
-      thick * (willow ? 0.19 : 0.38),
-    ];
-    if (params.species === 'deadwood') {
-      const bend = rootRng.fork(`toe-${i}`).range(-0.22, 0.22) * reach;
-      points.splice(3, 0, new THREE.Vector3(
-        base.x + ca * reach * 0.68 - sa * bend, thick * 0.86, base.z + sa * reach * 0.68 + ca * bend,
-      ));
-      radii.splice(3, 0, thick * 0.65);
-      radii[4] = thick * 0.37;
-      radii[5] = thick * 0.13;
-    }
-    addChain(points, radii);
-  }
+  for (const root of roots.chains) addChain(root.points, root.radii, root.secondary);
 
   const blend = Math.max(
     0.12,
     params.trunkRadius * 0.62,
-    maxThick * 1.15,
+    roots.maxThick * 1.15,
   );
   const center = bounds.getCenter(new THREE.Vector3());
   const extent = bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5);
   const footprint = Math.max(extent.x, extent.z);
-  const fullResolution = footprint > 1.15 ? 88 : footprint > 0.8 ? 72 : 64;
-  const resolution = draft ? 18 : woodSegments(params, fullResolution, Math.ceil(fullResolution * 0.65));
+  const fineTips = params.secondaryRoots > 0 || params.rootLength > 125 || params.rootThickness < 85;
+  const fullResolution = fineTips ? 96 : footprint > 1.15 ? 88 : footprint > 0.8 ? 72 : 64;
+  const resolution = draft ? 18 : woodSegments(params, fullResolution, fineTips ? 72 : Math.ceil(fullResolution * 0.65));
   // The smooth union and bark relief can extend past the raw chains. Leave
   // empty samples on every side as MarchingCubes skips its outermost cells.
   extent.addScalar(blend + Math.max(...trunk.radii) * 0.12)
     .multiplyScalar(resolution / (resolution - 6));
+  // Skip distant forks outside the blending and normal sampling band.
+  const band = extent.length() * 4 / resolution + params.trunkRadius * 0.14;
+  for (const chain of chains) {
+    chain.blend = chain.secondary ? roots.maxThick * 0.42 : blend;
+    chain.box.expandByScalar(chain.blend * 2 + band);
+  }
   const ridgeCount = 9 + Math.round(params.barkRidge * 4);
   const forkY = Math.max(0.001, trunk.fork.y);
 
@@ -680,16 +678,40 @@ function createRootSleeve(params, skeleton, noise, phase, rng, draft) {
   cubes.isolation = 0;
 
   const half = resolution / 2;
+  const row = [];
+  // Rounded capsules can protrude through narrow necks or tight bends.
+  // Follow those trunk profiles horizontally, once per grid row.
+  const profile = [];
+  if (baobab || skeleton.species === 'bonsai' || skeleton.species === 'fantasy') {
+    const curve = new THREE.CatmullRomCurve3(trunk.points, false, 'catmullrom', 0.45);
+    for (let y = 0; y < resolution; y++) {
+      const wy = center.y + ((y - half) / half) * extent.y;
+      const t = clamp(wy / forkY, 0, 1);
+      const radius = interpolateRadius(trunk.radii, t);
+      const inset = radius * (0.02 + 0.37 * smoothstep(0.12, 0.48, t));
+      profile.push({ center: curve.getPoint(t), radius: radius - inset, end: Math.max(-wy, wy - forkY * 0.64) });
+    }
+  }
   let index = 0;
   for (let z = 0; z < resolution; z++) {
     const wz = center.z + ((z - half) / half) * extent.z;
     for (let y = 0; y < resolution; y++) {
       const wy = center.y + ((y - half) / half) * extent.y;
+      row.length = 0;
+      for (let c = 1; c < chains.length; c++) {
+        const { min, max } = chains[c].box;
+        if (wy >= min.y && wy <= max.y && wz >= min.z && wz <= max.z) row.push(chains[c]);
+      }
       for (let x = 0; x < resolution; x++, index++) {
         const wx = center.x + ((x - half) / half) * extent.x;
-        let distance = chainDistance(chains[0], wx, wy, wz);
-        for (let c = 1; c < chains.length; c++) {
-          distance = smoothMin(distance, chainDistance(chains[c], wx, wy, wz), blend);
+        const slice = profile[y];
+        let distance = slice
+          ? Math.max(slice.end, Math.sqrt((wx - slice.center.x) ** 2 + (wz - slice.center.z) ** 2) - slice.radius)
+          : chainDistance(chains[0], wx, wy, wz);
+        for (let c = 0; c < row.length; c++) {
+          const chain = row[c];
+          if (wx < chain.box.min.x || wx > chain.box.max.x) continue;
+          distance = smoothMin(distance, chainDistance(chain, wx, wy, wz), chain.blend);
         }
         // Stay just under the trunk's groove line in the root zone, then dive
         // deeper near the top of the sleeve so its edge is completely hidden.
@@ -705,7 +727,11 @@ function createRootSleeve(params, skeleton, noise, phase, rng, draft) {
           const ridgeNoise = noise.fbm(Math.cos(theta) * 1.9, wy * 0.55, Math.sin(theta) * 1.9, 3);
           const ridgeWave = Math.sin(theta * ridgeCount + ridgeNoise * 4.5);
           const fineWave = Math.sin(theta * (ridgeCount * 2.3) + wy * 0.8 + ridgeNoise * 6);
-          field += params.barkRidge * (0.085 * ridgeWave + 0.028 * fineWave) * radiusBase;
+          // A trunk-sized groove can cut all the way through a small fork.
+          const strength = fineTips
+            ? 1 - 0.94 * smoothstep(0.93, 1.48, Math.hypot(wx - base.x, wz - base.z) / params.trunkRadius)
+            : 1;
+          field += params.barkRidge * (0.085 * ridgeWave + 0.028 * fineWave) * radiusBase * strength;
         }
         cubes.field[index] = field;
       }
@@ -847,7 +873,7 @@ function smoothMin(a, b, k) {
  */
 function createForkSleeve(params, skeleton, noise, draft) {
   const trunk = skeleton.trunk;
-  const limbs = skeleton.branches.filter((branch) => branch.depth === 1);
+  const limbs = skeleton.branches.filter((branch) => branch.depth === 1 && !branch.snag);
   if (limbs.length < 2) return null;
 
   const fork = trunk.fork.clone();
@@ -867,7 +893,7 @@ function createForkSleeve(params, skeleton, noise, draft) {
   const radius = THREE.MathUtils.clamp(
     Math.max(willow ? fork.distanceTo(lowestJoin) + 0.42 : 0.5, trunk.topRadius * 3.0, maxLimbRadius * 3.0),
     0.45,
-    0.85,
+    skeleton.species === 'baobab' ? 2.9 : 0.85,
   );
   const blend = Math.max(0.075, trunk.topRadius * 1.3, maxLimbRadius * 1.1);
   // Hide under the bark of the thickest tube at the joint, not just the trunk.
@@ -875,7 +901,12 @@ function createForkSleeve(params, skeleton, noise, draft) {
   const fullResolution = radius > 0.75 ? 88 : radius > 0.55 ? 72 : 56;
   const resolution = draft ? 16 : woodSegments(params, fullResolution, Math.ceil(fullResolution * 0.65));
 
-  const chains = [packChain(trunk.points, trunk.radii)];
+  // Only the neck contributes to the baobab fork. The wider trunk below
+  // already hides the joint and needs no additional blending surface.
+  const neck = skeleton.species === 'baobab'
+    ? packChain(trunk.points.slice(-6), trunk.radii.slice(-6).map(r => Math.min(r, trunk.topRadius)))
+    : packChain(trunk.points, trunk.radii);
+  const chains = [neck];
   for (const limb of limbs) chains.push(packChain(limb.points, limb.radii));
 
   const material = new THREE.MeshBasicMaterial();
@@ -1058,25 +1089,34 @@ export function applyBarkWind(material, wind, fronds = false) {
 
 export async function buildWood(params, skeleton, draft = false) {
   const seed = params.seed;
-  const rng = new Rng(`${seed}:bark`);
   const noise = createNoise(`${seed}:bark-noise`);
-  const phase = rng.range(0, TAU);
-  const trunkGeometry = createTrunkGeometry(params, skeleton.trunk, noise, phase);
-  const coreParts = [trunkGeometry];
+  const phase = skeleton.roots.phase;
+  const coreParts = skeleton.stems ? [cactusGeometry(skeleton.trunk, params)] : skeleton.canes
+    ? skeleton.canes.map(cane => caneGeometry(cane, params))
+    : [createTrunkGeometry(params, skeleton.trunk, noise, phase)];
   const tipParts = [];
   const voxelDepth = params.voxelize ? Math.max(0, Math.round(params.voxelDepth)) : Infinity;
 
   for (let i = 0; i < skeleton.branches.length; i++) {
     const branch = skeleton.branches[i];
-    const geometry = createBranchGeometry(branch, params, noise, phase + i * 1.73, draft);
+    const geometry = skeleton.stems ? cactusGeometry(branch, params)
+      : createBranchGeometry(branch, params, noise, phase + i * 1.73, draft);
     if (branch.depth > voxelDepth) tipParts.push(geometry);
     else coreParts.push(geometry);
   }
 
   // The base is one smooth implicit union of the trunk and root toes, so the
   // buttresses grow seamlessly out of the trunk.
-  const rootSleeve = createRootSleeve(params, skeleton, noise, phase, rng, draft);
-  if (rootSleeve) coreParts.push(rootSleeve);
+  if (skeleton.species === 'mangrove') {
+    // Even at voxel depth zero the stilts are structural wood. A solid
+    // buttress sleeve would fill the open space underneath the trunk.
+    for (const [i, root] of skeleton.roots.chains.entries()) {
+      coreParts.push(createBranchGeometry(root, params, noise, phase + i * 2.4, draft));
+    }
+  } else if (!skeleton.canes && !skeleton.stems) {
+    const rootSleeve = createRootSleeve(params, skeleton, noise, phase, draft);
+    if (rootSleeve) coreParts.push(rootSleeve);
+  }
 
   // One blended skin over the primary fork hides the tube intersections. A
   // conifer has no single crotch -- its whorls join the leader at many heights
@@ -1125,12 +1165,55 @@ export async function buildWood(params, skeleton, draft = false) {
   }
 
   if (params.species === 'palm') shadePalmBark(finalGeometry, params, skeleton.trunk.fork.y, phase);
-  if (params.species === 'deadwood') weatherWood(finalGeometry, skeleton.trunk, params, noise);
+  if (skeleton.cap) {
+    // The stalk and its flared foot share one ivory gradient across the seam.
+    const { color, position, normal } = finalGeometry.attributes;
+    const curve = new THREE.CatmullRomCurve3(skeleton.trunk.points, false, 'catmullrom', 0.45);
+    const axis = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    const radial = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    for (let i = 0; i < position.count; i++) {
+      const y = position.getY(i);
+      const u = clamp(y / skeleton.trunk.fork.y, 0, 1);
+      const t = smoothstep(0, 1, u);
+      const shade = 0.45 + t * 0.4 + color.getX(i) * 0.09;
+      color.setXYZ(i, shade, shade * 0.83, shade * (0.55 + 0.19 * t));
+      if (y < 0.18 || u > 0.58) continue;
+      curve.getPoint(u, center);
+      radial.fromBufferAttribute(position, i).sub(center).setY(0);
+      const distance = radial.length() / interpolateRadius(skeleton.trunk.radii, u);
+      const blend = (1 - smoothstep(0.04, 0.44, Math.abs(distance - 1)))
+        * smoothstep(0.18, 0.43, y) * (1 - smoothstep(0.4, 0.58, u));
+      if (!blend) continue;
+      curve.getTangent(u, axis);
+      radial.normalize();
+      radial.y = -radial.dot(axis) / Math.max(0.1, axis.y);
+      n.fromBufferAttribute(normal, i).lerp(radial.normalize(), blend).normalize();
+      normal.setXYZ(i, n.x, n.y, n.z);
+    }
+  }
+  if (params.species === 'deadwood' || params.moss) weatherWood(finalGeometry, skeleton.trunk, params, noise);
   const barkHeight = applyBarkBend(finalGeometry);
   return { geometry: finalGeometry, voxelMesh, barkHeight };
 }
 
 export function barkTint(params) {
+  if (params.species === 'fantasy' && params.woodPalette !== 'brown') {
+    return new THREE.Color().setHSL(0.72, 0.18, 0.98 - params.barkTone * 0.56, THREE.SRGBColorSpace);
+  }
+  if (params.species === 'cactus') {
+    return new THREE.Color().setHSL(params.cactusHue / 360, 0.47, 0.43, THREE.SRGBColorSpace);
+  }
+  if (params.species === 'mangrove' && params.woodPalette !== 'brown') {
+    return new THREE.Color().setHSL(0.038, 0.48, 0.32 + params.barkTone * 0.42, THREE.SRGBColorSpace);
+  }
+  if (params.species === 'baobab') {
+    return new THREE.Color().setHSL(0.064, 0.26, 0.4 + params.barkTone * 0.36, THREE.SRGBColorSpace);
+  }
+  if (params.species === 'bamboo') {
+    return new THREE.Color().setHSL(params.caneHue / 360, 0.56, 0.14 + params.barkTone * 0.54, THREE.SRGBColorSpace);
+  }
   const palm = params.species === 'palm';
   const barkColor = new THREE.Color().setHSL(
     (palm ? 36 - params.barkTone * 7 : 33 - params.barkTone * 4) / 360,
@@ -1146,11 +1229,14 @@ export function barkTint(params) {
 }
 
 export function createBarkMesh(params, { geometry, voxelMesh, barkHeight }) {
-  const softGrain = params.species === 'palm' || params.species === 'willow';
-  const map = createBarkTexture(params.seed, softGrain, params.species === 'deadwood' ? params.bleach : 0);
-  const bumpMap = map.clone();
-  bumpMap.colorSpace = THREE.NoColorSpace;
-  bumpMap.needsUpdate = true;
+  const softGrain = ['palm', 'willow', 'bamboo', 'baobab'].includes(params.species);
+  const map = params.species === 'cactus' || (params.species === 'fantasy' && params.fantasyForm === 'cap') ? null
+    : createBarkTexture(params.seed, softGrain, params.species === 'deadwood' ? params.bleach : 0);
+  const bumpMap = map?.clone() ?? null;
+  if (bumpMap) {
+    bumpMap.colorSpace = THREE.NoColorSpace;
+    bumpMap.needsUpdate = true;
+  }
   const material = new THREE.MeshStandardMaterial({
     color: barkTint(params),
     map,

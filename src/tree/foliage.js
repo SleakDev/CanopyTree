@@ -3,9 +3,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng, hashString } from '../rng.js';
 import { createNoise } from '../noise.js';
 import { createPalmFoliage } from './palm.js';
+import { bambooAnchors } from './bamboo.js';
+import { baobabAnchors } from './baobab.js';
 import { woodWindGLSL } from './bark.js';
+import { LEAF_SHAPES } from '../leafShapes.js';
+import { tintTips, varyAnchors } from './leafVariation.js';
 
 const TAU = Math.PI * 2;
+const pastel = new THREE.Color(0.56, 0.56, 0.69);
 const LEAF_LENGTH = 0.52;
 const LEAF_HALF_WIDTH = 0.152;
 
@@ -14,7 +19,8 @@ const BASE_ROSETTES = 620;
 
 // Keep the painted pixels, not live GPU resources. Thumbnails and discarded
 // builds still own and dispose their texture wrappers independently.
-let leafCanvas;
+const paintedLeaves = new Map();
+let mixedLeaves;
 let strapCanvas;
 let canopyPaint;
 
@@ -48,8 +54,27 @@ function isBuried(crown, cluster, selected, point) {
  * A painted ovate leaf. The silhouette lives in the texture, so leaves stay
  * smooth and readable at any distance instead of turning into hard triangles.
  */
-function createLeafTexture() {
-  if (leafCanvas) return paintedTexture(leafCanvas);
+function createLeafTexture({ leafShape, secondaryShape, leafMix }) {
+  if (!leafMix || leafShape === secondaryShape) return paintedTexture(paintLeaf(leafShape));
+  if (leafMix === 100) return paintedTexture(paintLeaf(secondaryShape));
+  const key = `${leafShape}:${secondaryShape}`;
+  if (mixedLeaves?.key !== key) {
+    const first = paintLeaf(leafShape);
+    const canvas = document.createElement('canvas');
+    canvas.width = first.width * 2;
+    canvas.height = first.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(first, 0, 0);
+    ctx.drawImage(paintLeaf(secondaryShape), first.width, 0);
+    mixedLeaves = { key, canvas };
+  }
+  const texture = paintedTexture(mixedLeaves.canvas);
+  texture.userData.mixedLeaves = true;
+  return texture;
+}
+
+function paintLeaf(shape) {
+  if (paintedLeaves.has(shape)) return paintedLeaves.get(shape);
   const width = 160;
   const height = 256;
   const canvas = document.createElement('canvas');
@@ -58,13 +83,7 @@ function createLeafTexture() {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, width, height);
 
-  const path = new Path2D();
-  path.moveTo(80, 250);
-  path.bezierCurveTo(46, 232, 18, 190, 14, 148);
-  path.bezierCurveTo(10, 100, 34, 44, 80, 8);
-  path.bezierCurveTo(126, 44, 150, 100, 146, 148);
-  path.bezierCurveTo(142, 190, 114, 232, 80, 250);
-  path.closePath();
+  const path = new Path2D(LEAF_SHAPES.find(item => item.value === shape).path);
 
   ctx.fillStyle = '#ffffff';
   ctx.fill(path);
@@ -117,8 +136,8 @@ function createLeafTexture() {
   ctx.stroke(path);
   ctx.restore();
 
-  leafCanvas = canvas;
-  return paintedTexture(canvas);
+  paintedLeaves.set(shape, canvas);
+  return canvas;
 }
 
 function samplePoints(points, t) {
@@ -137,6 +156,7 @@ function samplePoints(points, t) {
  * than tufts on radial spokes. A short apex stack keeps the leader leafy.
  */
 function collectConiferAnchors(anchors, params, skeleton, crown, rng) {
+  const tapered = params.needleProfile === 'tapered';
   const density = clamp(params.leafDensity, 0.35, 1.8);
   const baseLeafCount = clamp(Math.round(params.rosetteLeaves * 1.1), 5, 14);
   const span = Math.max(0.001, crown.crownTop - crown.crownBottom);
@@ -196,10 +216,11 @@ function collectConiferAnchors(anchors, params, skeleton, crown, rng) {
           // Blades leave the tier mostly outward; the sculpted arc in the mesh
           // supplies the downward curl, just as in the reference.
           flow: new THREE.Vector3(dx, -0.24 - ring.radius * 0.12, dz).normalize(),
-          size: ring.size * rng.range(0.88, 1.12),
+          size: ring.size * rng.range(0.88, 1.12) * (tapered ? 1.26 - exposure * 0.67 : 1),
           leafCount: clamp(baseLeafCount + rng.int(-2, 2), 4, 14),
           kind: 'needle',
-          exposureOffset: ring.bias + exposure * 0.12,
+          cluster: w,
+          exposureOffset: tapered ? ring.bias - 0.26 + exposure * 0.05 + (w % 2) * 0.08 : ring.bias + exposure * 0.12,
           hueShift: rng.range(-4, 4),
         });
       }
@@ -212,8 +233,9 @@ function collectConiferAnchors(anchors, params, skeleton, crown, rng) {
   for (let i = 0; i < 6; i++) {
     const t = 0.92 + i * 0.014;
     const center = samplePoints(skeleton.trunk.points, t);
+    if (tapered) center.y += i * 0.023;
     const coneRadius = Math.max(0.07, coneBase * Math.pow(1 - t, 1.02));
-    const radius = Math.max(0.07, coneRadius * 0.95);
+    const radius = tapered ? coneRadius * (1 - i / 5) : Math.max(0.07, coneRadius * 0.95);
     const count = clamp(Math.round((TAU * radius) / 0.055), 5, 16);
     const phase = rng.range(0, TAU) + i * 0.9;
     for (let k = 0; k < count; k++) {
@@ -223,11 +245,12 @@ function collectConiferAnchors(anchors, params, skeleton, crown, rng) {
       anchors.push({
         position: new THREE.Vector3(center.x + dx * radius, center.y, center.z + dz * radius),
         normal: new THREE.Vector3(dx, 0.4, dz).normalize(),
-        flow: new THREE.Vector3(dx, -0.35, dz).normalize(),
-        size: Math.max(0.36, 0.6 - i * 0.04) * rng.range(0.92, 1.08),
+        flow: new THREE.Vector3(dx, tapered ? -1.8 : -0.35, dz).normalize(),
+        size: (tapered ? 0.78 - i * 0.09 : Math.max(0.36, 0.6 - i * 0.04)) * rng.range(0.92, 1.08),
         leafCount: clamp(baseLeafCount - i, 3, 12),
         kind: 'needle',
-        exposureOffset: 0.18,
+        cluster: tiers.length,
+        exposureOffset: tapered ? -0.25 : 0.18,
         hueShift: rng.range(-3, 3),
       });
     }
@@ -273,6 +296,7 @@ function collectWillowAnchors(params, skeleton, rng) {
         position,
         normal: new THREE.Vector3(dx, crest ? 0.65 : 0.18, dz).normalize(),
         angle,
+        cluster: clusterIndex,
         width: rng.range(0.62, 0.86) * params.leafSize * (crest ? 0.88 : 1),
         radius: radius * (crest ? rng.range(0.54, 0.87) : rng.range(0.88, 1.09)),
         height,
@@ -480,7 +504,7 @@ function createConiferBladeTexture() {
  * follows an ellipse; below the shoulder it falls almost vertically. Lobes
  * sweep toward the tip on either side of an unbroken, slightly twisted spine.
  */
-function createWillowStrandBlade(capShare, rows, curl, fold) {
+function createWillowStrandBlade(capShare, rows, curl, fold, pointed) {
   const columns = 5;
   const shoulder = 0.36;
   const positions = [];
@@ -506,7 +530,8 @@ function createWillowStrandBlade(capShare, rows, curl, fold) {
       // Deep cuts reach inward between staggered lobes. Sweeping the widest
       // point down makes each one read like a petal on the continuous spine.
       const lobe = Math.sin(Math.PI * phase ** 1.55) ** 0.75;
-      const halfWidth = THREE.MathUtils.lerp(0.055 + width * (0.095 + 0.38 * lobe), 0.24 * tipWidth, terminal);
+      const halfWidth = THREE.MathUtils.lerp(0.055 + width * (0.095 + 0.38 * lobe), 0.24 * tipWidth, terminal)
+        * (pointed ? 0.9 - 0.27 * t : 1);
       const foldDepth = width * edge * (0.013 + fold * 0.065 - 0.022 * lobe);
       const sweep = edge * width * lobe * 0.064 * (1 - terminal) * (0.7 + (1 - capShare) * 0.3);
       positions.push(
@@ -515,7 +540,8 @@ function createWillowStrandBlade(capShare, rows, curl, fold) {
         z - foldDepth * Math.sin(arc) + sweep * Math.cos(arc),
       );
       uvs.push((u + 1) * 0.5, t);
-      const shade = 1 - 0.43 * t - edge * (0.035 + 0.15 * (1 - lobe));
+      const shade = (1 - 0.43 * t - edge * (0.035 + 0.15 * (1 - lobe)))
+        * (pointed ? 0.47 + 0.78 * lobe + 0.24 * (1 - edge) : 1);
       colors.push(shade * (1 - 0.23 * t), shade, shade * (1 - 0.08 * t));
     }
   }
@@ -555,6 +581,8 @@ function createWillowFoliage(params, skeleton, seed, coreGeometry, draft) {
   const rng = new Rng(`${seed}:willow-foliage`);
   const crown = skeleton.crown;
   const anchors = collectWillowAnchors(params, skeleton, rng);
+  varyAnchors(anchors, params, crown);
+  const sizes = rng.fork('strand-size');
 
   const azimuth = THREE.MathUtils.degToRad(params.sunAzimuth);
   const elevation = THREE.MathUtils.degToRad(params.sunElevation);
@@ -574,12 +602,19 @@ function createWillowFoliage(params, skeleton, seed, coreGeometry, draft) {
   for (const anchor of anchors) {
     const curl = coverageRng.float() * 100 < params.leafCurlApply ? params.leafCurl : 0;
     const fold = coverageRng.float() * 100 < params.leafFoldApply ? params.leafFold : 0;
+    anchor.width *= 1 + sizes.range(-0.48, 0.48) * params.sizeVariation / 100;
+    if (anchor.hidden) continue;
     const key = `${anchor.capProfile}:${curl}:${fold}`;
     if (!groups.has(key)) groups.set(key, { capShare: capShares[anchor.capProfile], curl, fold, entries: [] });
     groups.get(key).entries.push(anchor);
   }
 
   const meshes = [];
+  if (!groups.size) {
+    material.dispose();
+    texture.dispose();
+    return bareFoliage();
+  }
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
   const region = Math.max(0.001, crown.crownTop - crown.crownBottom);
@@ -587,7 +622,20 @@ function createWillowFoliage(params, skeleton, seed, coreGeometry, draft) {
   let triangles = 0;
 
   for (const { capShare, curl, fold, entries } of groups.values()) {
-    const geometry = createWillowStrandBlade(capShare, rows, curl, fold);
+    const geometry = createWillowStrandBlade(capShare, rows, curl, fold, params.strandProfile === 'pointed');
+    if (params.species === 'fantasy') {
+      // The veil narrows into bright ribbons below each shoulder.
+      const { position, color, uv } = geometry.attributes;
+      for (let i = 0; i < position.count; i++) {
+        const t = uv.getY(i);
+        const tail = THREE.MathUtils.smoothstep(t, capShare * 0.6, 1);
+        position.setX(i, position.getX(i) * (1 - 0.58 * tail));
+        const brightness = 1 + tail ** 2 * 6;
+        color.setXYZ(i, color.getX(i) * brightness, color.getY(i) * brightness, color.getZ(i) * brightness);
+      }
+      geometry.computeVertexNormals();
+    }
+    tintTips(geometry, params.leafGradient);
     const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
     mesh.name = `willow-blades-${meshes.length}`;
     mesh.frustumCulled = false;
@@ -610,7 +658,7 @@ function createWillowFoliage(params, skeleton, seed, coreGeometry, draft) {
       );
       const hue = leafHue(params, exposure, anchor.hueShift);
       const saturation = clamp(params.leafSaturation * 0.82, 0.25, 1);
-      const lightness = 0.125 + exposure * 0.36;
+      const lightness = params.species === 'fantasy' ? 0.17 + exposure * 0.48 : 0.125 + exposure * 0.36;
       color.setHSL(THREE.MathUtils.euclideanModulo(hue, 360) / 360, saturation, lightness, THREE.SRGBColorSpace);
       mesh.setColorAt(instance, color);
     }
@@ -625,7 +673,8 @@ function createWillowFoliage(params, skeleton, seed, coreGeometry, draft) {
   leafGroup.name = 'leaves';
   for (const mesh of meshes) leafGroup.add(mesh);
 
-  const core = coreGeometry ? wrapCore(coreGeometry, seed, params) : createCrownCore(crown, seed, null, params, 0.65, draft);
+  const core = params.canopyGaps ? null
+    : coreGeometry ? wrapCore(coreGeometry, seed, params) : createCrownCore(crown, seed, null, params, 0.65, draft);
   return {
     mesh: leafGroup,
     meshes,
@@ -636,7 +685,7 @@ function createWillowFoliage(params, skeleton, seed, coreGeometry, draft) {
     vertices,
     triangles,
     uniforms,
-    leafCount: anchors.length,
+    leafCount: meshes.reduce((sum, mesh) => sum + mesh.count, 0),
     rosetteCount: 0,
     anchors,
   };
@@ -651,6 +700,7 @@ function makeBasis(normal) {
 }
 
 function leafHue(params, exposure, variation) {
+  if (params.species === 'fantasy') return params.canopyHue + (1 - exposure) * 17 + variation;
   const base = params.leafHue < 0 ? 78 + params.leafHue * 80 : 78 + params.leafHue * 36;
   return base + (1 - exposure) * 16 + variation;
 }
@@ -721,6 +771,42 @@ function createFollicleMaterial(params, uniforms, map, twigWind = null) {
   return leafMaterial;
 }
 
+// Each pad is a stack of overlapping radial fans. Sample whole rings before
+// tessellating so quality changes never move a blade or change the silhouette.
+function layeredFans(anchors, skeleton, p, rng) {
+  const tropical = ['tropical', 'mangrove'].includes(p.species);
+  const baobab = p.species === 'baobab';
+  const pads = baobab ? skeleton.tips.map(tip => ({
+    center: tip.position, radii: new THREE.Vector3(0.84, 0.36, 0.75).multiplyScalar(p.crownWidth / 6.25),
+  })) : skeleton.crown.clusters;
+  for (const [cluster, pad] of pads.entries()) {
+    const stream = rng.fork(cluster);
+    if (baobab && stream.float() * 100 >= p.leafCover) continue;
+    const { center, radii } = pad;
+    const layers = 4;
+    const phase = stream.range(0, TAU);
+    for (let j = 0; j < layers; j++) {
+      const t = j / (layers - 1);
+      const ring = 0.025 + t * (tropical ? 0.5 : 0.67);
+      const count = Math.max(5, Math.round((1.08 + 1.62 * t) * p.rosetteLeaves * Math.sqrt(p.leafDensity)));
+      for (let i = 0; i < count; i++) {
+        const angle = phase + TAU * (i + j * 0.51 + stream.range(-0.14, 0.14)) / count;
+        const dir = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
+        const position = dir.clone().multiply(radii).multiplyScalar(ring).add(center);
+        position.y += radii.y * ((tropical ? 0.83 : 1.02) - 0.86 * t ** 1.4 + stream.range(-0.08, 0.08));
+        const flow = dir.clone();
+        flow.y = (tropical ? 0.03 : -0.06) - t * (tropical ? 0.8 : 0.42);
+        const normal = new THREE.Vector3(-dir.x * flow.y, 1, -dir.z * flow.y).normalize();
+        const length = radii.x * (tropical ? 0.88 : 0.55) * stream.range(0.89, 1.1);
+        anchors.push({
+          position, normal, flow: flow.normalize(), size: length / LEAF_LENGTH, kind: 'cluster', leafCount: 1,
+          cluster, exposureOffset: 0.01 - t * 0.24, hueShift: stream.range(-5, 5),
+        });
+      }
+    }
+  }
+}
+
 function bareFoliage() {
   return {
     mesh: new THREE.Group(), meshes: [], core: null, material: null, anchors: [],
@@ -729,7 +815,7 @@ function bareFoliage() {
 }
 
 export function createFoliage(params, skeleton, seed, bark, climate, coreGeometry, draft) {
-  if (climate?.keep === 0) return bareFoliage();
+  if (climate?.keep === 0 || skeleton.species === 'cactus' || skeleton.cap) return bareFoliage();
   if (skeleton.species === 'palm') return createPalmFoliage(params, skeleton, seed, bark);
   // Willow has its own mesh family: continuous hanging ribbons plus roof
   // shingles. It shares only the material, wind, and core helpers.
@@ -739,7 +825,13 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
     : Math.round(2 + 5 * params.quality / 100);
   const savanna = skeleton.species === 'savanna';
   const deadwood = skeleton.species === 'deadwood';
-  const rng = new Rng(deadwood || savanna || skeleton.species === 'flowering' ? `${seed}:${skeleton.species}-foliage` : `${seed}:foliage`);
+  const tropical = skeleton.species === 'tropical' || skeleton.species === 'mangrove';
+  const bamboo = skeleton.species === 'bamboo';
+  const baobab = skeleton.species === 'baobab';
+  const bonsai = skeleton.species === 'bonsai';
+  const attached = deadwood || bamboo || baobab;
+  const orchard = skeleton.species === 'flowering' || skeleton.species === 'fruit';
+  const rng = new Rng(attached || savanna || tropical || bonsai || orchard ? `${seed}:${skeleton.species}-foliage` : `${seed}:foliage`);
   const noise = createNoise(`${seed}:foliage-noise`);
   const crown = skeleton.crown;
   const azimuth = THREE.MathUtils.degToRad(params.sunAzimuth);
@@ -785,7 +877,15 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
   const anchors = [];
   const fork = skeleton.trunk.fork;
 
-  if (deadwood) {
+  const layered = params.leafLayout === 'layers' && (baobab || savanna || bonsai || tropical);
+  const horizontal = params.canopyGradient === 'horizontal' && params.species === 'fantasy';
+  if (layered) {
+    layeredFans(anchors, skeleton, params, rng.fork('layers'));
+  } else if (bamboo) {
+    bambooAnchors(anchors, skeleton, params, rng.fork('sprays'));
+  } else if (baobab) {
+    baobabAnchors(anchors, skeleton, params, rng.fork('tufts'));
+  } else if (deadwood) {
     // Rank viable twig tips independently of leaf shape and mesh quality.
     const buds = rng.fork('buds');
     const sites = skeleton.tips.filter((tip) => !tip.broken)
@@ -810,7 +910,7 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
   // buried inside a neighbour. Sampling the union instead paints a continuous
   // shell; sampling exposed caps leaves real seams, so each cluster reads as
   // its own rounded mass with dark crevices between them.
-  for (const cluster of crown.clusters) {
+  for (const [clusterIndex, cluster] of crown.clusters.entries()) {
     const entries = cluster.lobes.map((lobe) => ({
       lobe,
       area: lobe.radii.x * lobe.radii.y + lobe.radii.y * lobe.radii.z + lobe.radii.z * lobe.radii.x,
@@ -865,7 +965,7 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
       // Keep a window open in front of the fork. The limbs then read against
       // the shaded back of the canopy instead of disappearing into a green
       // wall, which is the strongest structural cue in the reference.
-      if (point.z > 0.15 && normal.z > 0.05) {
+      if (!tropical && !bonsai && !(params.crownLayout === 'rings' && orchard) && point.z > 0.15 && normal.z > 0.05) {
         const fx = (point.x - fork.x) / 0.92;
         const fy = (point.y - (fork.y + 0.6)) / 0.92;
         if (fx * fx + fy * fy < 1) continue;
@@ -907,6 +1007,7 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
         size,
         leafCount,
         kind: 'cluster',
+        cluster: clusterIndex,
         exposureOffset: -crowd * 0.3 + clusterExposure + (clusterTint - 0.5) * 0.14 + localY * 0.15,
         hueShift: (clusterTint - 0.5) * 18 + rng.range(-3.5, 3.5),
       });
@@ -914,14 +1015,11 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
   }
   }
 
-  let totalLeaves = 0;
-  for (const anchor of anchors) totalLeaves += anchor.leafCount;
-
   // A second, sparser layer of rosettes sits at the outer branch tips. Real
   // trees put their youngest, brightest leaves there, and these stars give the
   // canopy its characteristic sprigged silhouette.
   // Savanna twigs terminate inside pads. Extra tip stars break the flat skyline.
-  const tips = skeleton.needles || savanna || deadwood ? [] : skeleton.tips ?? [];
+  const tips = skeleton.needles || savanna || bonsai || attached || layered ? [] : skeleton.tips ?? [];
   for (const tip of tips) {
     const outward = tip.position.clone().sub(crown.center);
     const distance = outward.length();
@@ -949,20 +1047,44 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
       exposureOffset: 0.14,
       hueShift: rng.range(-5, 5),
     });
-    totalLeaves += leafCount;
   }
 
+  // Extra tip sprays use a separate stream and follow the twig inward.
+  if (params.tipDensity > 100 && tips.length) {
+    const extra = rng.fork('extra-tips');
+    const originalCount = anchors.length;
+    for (let i = 0; i < originalCount; i++) {
+      const anchor = anchors[i];
+      if (anchor.kind !== 'tip' || !extra.chance(params.tipDensity / 100 - 1)) continue;
+      const position = anchor.position.clone().addScaledVector(anchor.normal, -0.19);
+      anchors.push({ ...anchor, position, size: anchor.size * 0.84 });
+    }
+  }
+  varyAnchors(anchors, params, crown);
+  let rosetteCount = 0;
+  let totalLeaves = 0;
+  const sizes = rng.fork('blade-size');
   const variantCounts = [0, 0, 0, 0];
-  for (let leafIndex = 0; leafIndex < totalLeaves; leafIndex++) {
-    const variant =
-      (covers(leafIndex, SALT.curl, coverage.curl) ? 1 : 0) |
-      (covers(leafIndex, SALT.fold, coverage.fold) ? 2 : 0);
-    variantCounts[variant] += 1;
+  let leafIndex = 0;
+  for (const anchor of anchors) {
+    if (anchor.hidden) {
+      leafIndex += anchor.leafCount;
+      continue;
+    }
+    rosetteCount++;
+    totalLeaves += anchor.leafCount;
+    for (let k = 0; k < anchor.leafCount; k++, leafIndex++) {
+      const variant =
+        (covers(leafIndex, SALT.curl, coverage.curl) ? 1 : 0) |
+        (covers(leafIndex, SALT.fold, coverage.fold) ? 2 : 0);
+      variantCounts[variant] += 1;
+    }
   }
+  if (!totalLeaves) return bareFoliage();
 
-  const leafTexture = skeleton.needles ? createConiferBladeTexture() : createLeafTexture();
+  const leafTexture = skeleton.needles ? createConiferBladeTexture() : createLeafTexture(params);
   const uniforms = [];
-  const material = createFollicleMaterial(params, uniforms, leafTexture, deadwood ? bark.wind : null);
+  const material = createFollicleMaterial(params, uniforms, leafTexture, attached ? bark.wind : null);
 
   // Curl and fold live in the blade geometry, so leaves are grouped into four
   // shape variants: neither, curl only, fold only, and both. Leaves are dealt
@@ -989,6 +1111,7 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
       slots[variant] = null;
       continue;
     }
+    tintTips(leafGeometries[variant], params.leafGradient);
     const variantMesh = new THREE.InstancedMesh(leafGeometries[variant], material, count);
     variantMesh.name = `leaves-${variant}`;
     variantMesh.castShadow = false;
@@ -1022,8 +1145,10 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
   let index = 0;
 
   for (const anchor of anchors) {
-    radialNormal.copy(anchor.position).sub(crown.center);
+    const fan = (tropical || bonsai) && crown.clusters[anchor.cluster];
+    radialNormal.copy(anchor.position).sub(fan ? fan.center : crown.center);
     if (savanna) radialNormal.y *= crown.halfW / crown.halfH;
+    if (bonsai) radialNormal.y *= fan.radii.x / fan.radii.y;
     if (radialNormal.lengthSq() < 1e-6) radialNormal.copy(anchor.normal);
     else radialNormal.normalize();
     // Straight-up leaves would present only their shaded backs at the top of
@@ -1031,13 +1156,13 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
     // follow the smooth shell. The 0.9 cap keeps a little clump character at
     // the tidy end instead of turning the crown into a perfect topiary ball.
     const follow = alignment * 0.9 * (1 - clamp(radialNormal.y, 0, 1) * 0.65);
-    const shellNormal = anchor.normal.clone().lerp(radialNormal, follow).normalize();
+    const shellNormal = anchor.normal.clone().lerp(radialNormal, layered ? follow * 0.18 : follow).normalize();
     const shellBasis = makeBasis(shellNormal);
     const ownBasis = makeBasis(anchor.normal);
     const rosetteScale = params.leafSize * anchor.size;
 
     for (let k = 0; k < anchor.leafCount; k++) {
-      const aligned = covers(index, SALT.alignment, coverage.alignment);
+      const aligned = !bamboo && covers(index, SALT.alignment, coverage.alignment);
       const { n, t, b } = aligned ? shellBasis : ownBasis;
       // Conifer blades keep a tighter fan than broadleaf rosettes so the tier
       // reads as one wrapped surface instead of a spiky starburst.
@@ -1047,9 +1172,6 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
       const variant =
         (covers(index, SALT.curl, coverage.curl) ? 1 : 0) |
         (covers(index, SALT.fold, coverage.fold) ? 2 : 0);
-      const slot = slots[variant];
-      const target = slot.mesh;
-      const instance = slot.next++;
       const azimuth = (k / anchor.leafCount) * TAU + rng.range(-0.18, 0.18) * chaos;
       tangential.set(0, 0, 0)
         .addScaledVector(t, Math.cos(azimuth))
@@ -1059,7 +1181,13 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
       // read as a rosette from the side instead of a painted-on decal. Conifer
       // blades skip the star: they follow the anchor's downward flow, with only
       // a small sideways fan, so each tier cascades like the reference.
-      if (anchor.flow) {
+      if (bamboo) {
+        // Distribute the blades across a fan with independent tip heights.
+        const angle = ((k + 0.5) / anchor.leafCount - 0.5) * 1.76 + rng.range(-0.1, 0.1);
+        direction.copy(anchor.flow).applyAxisAngle(n, angle);
+        direction.y += rng.range(-0.21, 0.24);
+        direction.normalize();
+      } else if (anchor.flow) {
         direction
           .copy(anchor.flow)
           .applyAxisAngle(n, rng.range(-0.42, 0.42) * chaos)
@@ -1100,17 +1228,20 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
       quaternion.setFromRotationMatrix(basisMatrix);
 
       position.copy(anchor.position);
-      if (!deadwood) {
+      if (!attached && !layered) {
         position.addScaledVector(tangential, rng.range(0.02, 0.09) * rosetteScale)
           .addScaledVector(n, rng.range(0.015, 0.05) * rosetteScale + 0.012)
           .addScaledVector(direction, rng.range(0, 0.05));
         position.y -= rng.range(0, 0.04) * droop;
       }
 
-      const leafScale = rosetteScale * rng.range(0.92, 1.08);
+      const variation = params.sizeVariation ? 1 + sizes.range(-0.58, 0.58) * params.sizeVariation / 100 : 1;
+      const leafScale = rosetteScale * rng.range(0.92, 1.08) * variation;
       scale.set(leafScale * rng.range(0.9, 1.1), leafScale * rng.range(0.94, 1.08), leafScale);
-
-      target.setMatrixAt(instance, transform.compose(position, quaternion, scale));
+      if (layered) scale.x *= tropical ? 0.78 : 0.86;
+      else if (tropical) scale.multiplyScalar(1.15);
+      else if (bonsai) scale.multiplyScalar(0.56);
+      if (bamboo) scale.x *= params.bladeWidth / 100;
 
       // Sunlight falls on the top and on the upper-left face of the crown;
       // leaves deeper inside stay a richer, darker green.
@@ -1125,14 +1256,27 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
       );
       exposure = clamp(0.5 + (exposure - 0.5) * (1.0 + params.leafContrast * 0.85), 0, 1);
 
-      const hue = leafHue(params, exposure, anchor.hueShift + rng.range(-3, 3));
+      let hue = leafHue(params, exposure, anchor.hueShift + rng.range(-3, 3));
+      if (horizontal) {
+        const side = (position.x - crown.center.x) / crown.halfW;
+        hue = params.canopyHue + side * params.clusterColor + anchor.hueShift * 0.38 + (0.55 - exposure) * 42;
+      }
       const saturation = clamp(params.leafSaturation * (0.76 + exposure * 0.18) * rng.range(0.96, 1.04), 0.25, 1.15);
       // Conifer blades sit tight, so a near-black floor turns the boughs into
       // dark spikes. Lift their minimum lightness slightly.
       const lightnessFloor = anchor.kind === 'needle' ? 0.15 : 0.13;
       const lightness = clamp(lightnessFloor + Math.pow(exposure, 1.12) * 0.42 + rng.range(-0.015, 0.02), 0.12, 0.52);
       color.setHSL((((hue % 360) + 360) % 360) / 360, saturation, lightness, THREE.SRGBColorSpace);
-      target.setColorAt(instance, color);
+      if (params.needleProfile === 'tapered' && skeleton.needles) color.multiplyScalar(0.63 + heightFactor * 0.19);
+      if (horizontal) {
+        color.lerp(pastel, (0.18 + 0.18 * exposure) * (1 - params.leafSaturation));
+      }
+      if (!anchor.hidden) {
+        const slot = slots[variant];
+        const instance = slot.next++;
+        slot.mesh.setMatrixAt(instance, transform.compose(position, quaternion, scale));
+        slot.mesh.setColorAt(instance, color);
+      }
 
       index += 1;
     }
@@ -1157,9 +1301,9 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
     leafVertices += vertexCount * variantMesh.count;
   }
 
-  const core = deadwood ? null : skeleton.needles
+  const core = attached || params.canopyGaps ? null : skeleton.needles
     ? createConiferCore(skeleton, seed, params)
-    : coreGeometry ? wrapCore(coreGeometry, seed, params) : createCrownCore(crown, seed, fork, params, 0.95, draft);
+    : coreGeometry ? wrapCore(coreGeometry, seed, params) : createCrownCore(crown, seed, bonsai ? null : fork, params, layered ? 0.69 : 0.95, draft);
 
   return {
     mesh: leafGroup,
@@ -1172,7 +1316,7 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
     triangles: leafTriangles,
     uniforms,
     leafCount: totalLeaves,
-    rosetteCount: anchors.length,
+    rosetteCount,
     anchors,
   };
 }
@@ -1183,7 +1327,7 @@ export function createFoliage(params, skeleton, seed, bark, climate, coreGeometr
  * leaves rather than a flat hole.
  */
 function createCanopyTexture(seed, params) {
-  const key = JSON.stringify([seed, params.leafHue, params.leafSaturation]);
+  const key = JSON.stringify([seed, params.leafHue, params.leafSaturation, params.species, params.canopyHue]);
   if (canopyPaint?.key !== key) canopyPaint = { key, canvas: paintCanopy(seed, params) };
   const texture = paintedTexture(canopyPaint.canvas);
   texture.wrapS = THREE.RepeatWrapping;
@@ -1263,7 +1407,9 @@ function createCrownCore(crown, seed, fork, params, coreScale, draft) {
   const geometries = [];
   const unit = new THREE.IcosahedronGeometry(1, draft ? 0 : 2);
   for (const cluster of crown.clusters) {
-    for (const lobe of cluster.lobes) {
+    const lobes = params.leafLayout === 'layers' && ['savanna', 'bonsai', 'tropical', 'mangrove'].includes(params.species)
+      ? cluster.lobes.slice(0, 1) : cluster.lobes;
+    for (const lobe of lobes) {
       const geometry = new THREE.BufferGeometry().copy(unit);
       const matrix = new THREE.Matrix4().makeScale(
         lobe.radii.x * coreScale,
@@ -1293,7 +1439,7 @@ function createCrownCore(crown, seed, fork, params, coreScale, draft) {
     const z = corePosition.getZ(i);
     const lump = coreNoise.fbm(x * 1.9 + 5.3, y * 1.9, z * 1.9, 2) * 0.2;
     const detail = coreNoise.fbm(x * 6.1 - 2.7, y * 6.1 + 4.1, z * 6.1, 1) * 0.055;
-    const push = lump + detail;
+    const push = (lump + detail) * (params.species === 'bonsai' ? 0.32 : 1);
     corePosition.setXYZ(
       i,
       x + coreNormal.getX(i) * push,

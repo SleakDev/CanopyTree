@@ -207,7 +207,7 @@ function addBlobShadow(group, geometry, material, x, z, sx, sz) {
  * @param {number} options.trunkRadius Base trunk radius, used to clear the roots.
  * @param {number} options.rootFlare   Root flare strength, used for the clear ring.
  */
-export function createGroundProps({ seed = 'canopy', trunkRadius = 0.48, rootFlare = 1, climate } = {}) {
+export function createGroundProps({ seed = 'canopy', trunkRadius = 0.48, rootFlare = 1, rootReach = 0, climate, groundLayout, species } = {}) {
   const group = new THREE.Group();
   group.name = 'GroundProps';
 
@@ -215,7 +215,13 @@ export function createGroundProps({ seed = 'canopy', trunkRadius = 0.48, rootFla
   const grassRng = rng.fork('grass');
   const stoneRng = rng.fork('stones');
 
-  const baseRadius = trunkRadius * (1.55 + rootFlare * 0.7) + 0.45;
+  const compact = groundLayout === 'compact';
+  const baseRadius = compact ? Math.max(species === 'bonsai' ? 3.16 : 1.72, rootReach * 0.94, trunkRadius * 3.35)
+    : Math.max(rootReach, trunkRadius * (1.55 + rootFlare * 0.7)) + 0.45;
+  if (compact) {
+    const scale = species === 'cactus' || species === 'bonsai' ? 0.62 : 0.82;
+    group.scale.setScalar(scale);
+  }
   const grassHeight = Math.min(1.45, Math.max(0.62, 0.78 + trunkRadius * 1.0));
   const bladesPerTuft = 30;
 

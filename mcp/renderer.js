@@ -1,6 +1,7 @@
 // Private browser entry point. Use the studio's geometry and exporters directly;
 // no UI, analytics, dev hooks, or persistent browser profile are needed.
 import { generateTree, disposeTree } from '../src/tree/generate.js';
+import { atAge } from '../src/tree/age.js';
 import { createViewer } from '../src/scene.js';
 import { createGroundProps } from '../src/ground.js';
 import { exportTreeGLB } from '../src/export.js';
@@ -13,16 +14,21 @@ function capture(tree, params, options) {
     viewer = createViewer(document.body);
     viewer.setHidden(true);
   }
+  const rootReach = tree.skeleton.roots.clearance;
   const ground = params.groundProps && !options.transparent
-    ? createGroundProps({ ...params, climate: tree.climate }) : null;
+    ? createGroundProps({ ...atAge(params), rootReach, climate: tree.climate }) : null;
   viewer.scene.add(tree.group);
   try {
     viewer.setFurniture(ground?.group);
+    viewer.setDetailShadows([tree.bark.mesh, ...tree.details]);
     viewer.setWindUniforms([...tree.windUniforms, ...(ground?.windUniforms ?? [])]);
     viewer.setBackdrop(params.backdrop);
     viewer.camera.aspect = options.width / options.height;
     viewer.camera.updateProjectionMatrix();
-    viewer.frame(tree.bounds, { species: params.species, seasonal: Boolean(tree.climate) });
+    viewer.frame(tree.bounds, {
+      species: params.species, age: params.age, fitView: params.fitView,
+      rootReach: tree.groundReach, seasonal: Boolean(tree.climate),
+    });
     viewer.setSun(params.sunAzimuth, params.sunElevation, params.sunIntensity);
     const url = viewer.capture(options);
     if (!url.startsWith('data:image/png;base64,')) throw new Error('PNG capture failed');
